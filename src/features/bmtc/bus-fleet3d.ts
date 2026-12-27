@@ -1,7 +1,10 @@
 import * as THREE from 'three'
 import { MercatorCoordinate } from 'maplibre-gl'
+import type { VolumetricFogUniforms } from '../../core/rendering/atmospheric-fog.ts'
+import type { ColorGradingUniforms } from '../../core/rendering/render-quality.ts'
 import type { ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 import type { ServiceType } from '../../vehicleMarkers.ts'
 import type { CityLiveVehicle } from '../city/city-environment3d.ts'
 import type { VehicleFleet } from '../city/city-fleet3d.ts'
@@ -31,6 +34,7 @@ export type LiveBusFrame = {
   reducedMotion: boolean
   festive: boolean
   lighting: RideLightingMode
+  weather?: WeatherCondition
   /** Where the camera is, in the scene. */
   eye: THREE.Vector3
   /** The buses are drawn from recorded positions, not from the ones of this moment. */
@@ -94,8 +98,12 @@ export type LiveBusScene = {
 export function createLiveBusScene(
   parent: THREE.Object3D,
   tracker: ThreeResourceTracker,
+  options?: {
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
 ): LiveBusScene {
-  const factory = createBusFactory(tracker, 'day')
+  const factory = createBusFactory(tracker, 'day', options)
   type Entry = {
     model: BusModel
     service?: ServiceType
@@ -107,6 +115,7 @@ export function createLiveBusScene(
   }
   const entries = new Map<string, Entry>()
   let lighting: RideLightingMode | undefined
+  let weather: WeatherCondition | undefined
 
   const dropTag = (entry: Entry) => {
     if (!entry.tag) return
@@ -139,7 +148,12 @@ export function createLiveBusScene(
   return {
     update(buses, frame, isTagged) {
       const { origin, metres, dtSec, reducedMotion, festive, eye } = frame
-      if (frame.lighting !== lighting) factory.setLighting((lighting = frame.lighting))
+      const nextWeather = frame.weather ?? 'clear'
+      if (frame.lighting !== lighting || nextWeather !== weather) {
+        lighting = frame.lighting
+        weather = nextWeather
+        factory.setLighting(lighting, weather)
+      }
       for (const entry of entries.values()) entry.seen = false
       for (const bus of buses) {
         let entry = entries.get(bus.id)

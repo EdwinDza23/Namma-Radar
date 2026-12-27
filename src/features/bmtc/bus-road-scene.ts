@@ -117,15 +117,28 @@ export function createBusRoadScene(options: {
     sightline.apply(material)
     return material
   }
-  const steel = paint(0xb4b9bd, 0.34, 0.75)
-  const roof = paint(0x274d7e, 0.42, 0.1)
-  const concrete = paint(0x8f8a80, 0.95)
-  const lightBox = paint(0xf2f1ea, 0.5)
+  const steel = paint(0xb4b9bd, 0.28, 0.82)
+  steel.envMapIntensity = 1.2
+  const roof = paint(0x274d7e, 0.36, 0.18)
+  const concrete = paint(0x8f8a80, 0.92)
+  const lightBox = paint(0xf2f1ea, 0.45)
   lightBox.emissive.setHex(0xfff2d8)
-  const glass = paint(0xa9c3cc, 0.08)
-  glass.transparent = true
-  glass.opacity = 0.3
-  glass.side = THREE.DoubleSide
+  const glass = tracker.trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9ec0cc,
+      roughness: 0.06,
+      metalness: 0.12,
+      transmission: 0,
+      transparent: true,
+      opacity: 0.36,
+      reflectivity: 0.9,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.4,
+      side: THREE.DoubleSide,
+    }),
+  )
+  sightline.apply(glass)
   const signs: THREE.MeshBasicMaterial[] = []
 
   type Shelter = { group: THREE.Group; dispose: () => void }

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { SharedPbrTextures } from '../../core/rendering/pbr-textures.ts'
 import { createMeshBatcher, type ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
 import {
@@ -150,6 +151,7 @@ export function createTunnelTileTexture(): THREE.Texture {
 export function createTunnelMaterials(
   tracker: ThreeResourceTracker,
   initialMode: RideLightingMode,
+  pbr?: SharedPbrTextures,
 ): TunnelMaterialController {
   const liningTex = tracker.trackTex(createTunnelConcreteTexture())
   const tileTex = tracker.trackTex(createTunnelTileTexture())
@@ -158,11 +160,21 @@ export function createTunnelMaterials(
   // Tunnel interiors never see daylight, so their finishes are the same in every lighting mode.
   const materials: TunnelMaterials = {
     invert: tracker.trackMat(
-      new THREE.MeshStandardMaterial({ map: liningTex, color: 0x4c555e, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({
+        map: liningTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughnessMap: pbr?.concrete.roughnessMap,
+        color: 0x4c555e,
+        roughness: 0.92,
+      }),
     ),
     lining: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: liningTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: 0xc9d0d6,
         roughness: 0.86,
         side: THREE.BackSide,
@@ -172,6 +184,9 @@ export function createTunnelMaterials(
     portalConcrete: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: liningTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x455463 : 0xc4cbd1,
         roughness: 0.84,
       }),

@@ -8,7 +8,10 @@ import {
   poseCameraFromViewProjection,
 } from '../../core/ride3d-utils.ts'
 import { createShaderGate } from '../../core/shader-gate.ts'
+import { createSharedPbrTextures } from '../../core/rendering/pbr-textures.ts'
+import type { RenderQualityTier } from '../../core/rendering/render-quality.ts'
 import { dampScalar, type RideCamera, type RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 import {
   buildCurvedBandGeometry,
   buildTrackFrameSampler,
@@ -100,6 +103,8 @@ export type MetroRideRenderState = {
   activeLineId?: string
   activeLegIndex: number
   lighting?: RideLightingMode
+  weather?: WeatherCondition
+  quality?: RenderQualityTier
   destinationLabel?: string
   trains?: MetroRideTrainInstance[]
   focusOrigin?: { lat: number; lon: number }
@@ -340,65 +345,87 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
   const TRACK_DETAIL_RADIUS_M = compact ? 300 : 450
   const TRACK_DETAIL_CHUNK_SIZE = 240
 
-  const { materials: infraMats, applyLighting: applyInfraLighting } = createInfrastructureMaterials(
-    tracker,
-    initialMode,
-  )
+  const sharedPbr = createSharedPbrTextures(tracker, compact ? 2 : 4)
+  const {
+    materials: infraMats,
+    applyLighting: applyInfraLighting,
+    applyWetness: applyInfraWetness,
+  } = createInfrastructureMaterials(tracker, initialMode, sharedPbr)
   const pierGeos = createSharedPierGeometries(tracker)
-  const tunnelCtrl = createTunnelMaterials(tracker, initialMode)
+  const tunnelCtrl = createTunnelMaterials(tracker, initialMode, sharedPbr)
   const tunnelSharedGeos = createTunnelSharedGeometries(tracker)
 
   const ballastMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.ballast, roughness: 0.92 }),
+    new THREE.MeshStandardMaterial({ color: preset0.ballast, roughness: 0.94 }),
   )
   const sleeperMat = trackMat(
     new THREE.MeshStandardMaterial({ color: preset0.sleeper, roughness: 0.9 }),
   )
   const railMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.rail, metalness: 0.78, roughness: 0.28 }),
+    new THREE.MeshStandardMaterial({
+      color: preset0.rail,
+      metalness: 0.88,
+      roughness: 0.22,
+      envMapIntensity: 1.4,
+    }),
   )
   const thirdRailMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: preset0.thirdRail,
-      metalness: 0.55,
-      roughness: 0.42,
+      metalness: 0.68,
+      roughness: 0.34,
+      envMapIntensity: 1.15,
     }),
   )
   const bracketMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe29b24, roughness: 0.55 }),
   )
   const bufferStopMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.55, metalness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.5, metalness: 0.38 }),
   )
   const bufferStopGeo = trackGeo(new THREE.BoxGeometry(1.9, 0.55, 0.92))
   const viaductMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.viaduct, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: preset0.viaduct, roughness: 0.84, envMapIntensity: 0.78 }),
   )
   const girderMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.girder, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: preset0.girder, roughness: 0.88, envMapIntensity: 0.7 }),
   )
   const parapetMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.parapet, roughness: 0.76 }),
+    new THREE.MeshStandardMaterial({ color: preset0.parapet, roughness: 0.76, envMapIntensity: 0.82 }),
   )
   const platformMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.platform, roughness: 0.82 }),
+    new THREE.MeshStandardMaterial({ color: preset0.platform, roughness: 0.8, envMapIntensity: 0.82 }),
   )
   const tactileMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.tactile, roughness: 0.65 }),
+    new THREE.MeshStandardMaterial({ color: preset0.tactile, roughness: 0.62 }),
   )
   const canopyMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: preset0.canopy,
-      roughness: 0.68,
+      roughness: 0.42,
+      metalness: 0.22,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
       transparent: true,
       opacity: 0.92,
+      envMapIntensity: 1.05,
     }),
   )
   const pillarMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.pillar, roughness: 0.7, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({
+      color: preset0.pillar,
+      roughness: 0.66,
+      metalness: 0.28,
+      envMapIntensity: 0.9,
+    }),
   )
   const poleMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: preset0.pole, roughness: 0.55, metalness: 0.45 }),
+    new THREE.MeshStandardMaterial({
+      color: preset0.pole,
+      roughness: 0.36,
+      metalness: 0.72,
+      envMapIntensity: 1.2,
+    }),
   )
   const platformLampMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1422,7 +1449,10 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
     map,
     onChange: () => map?.triggerRepaint(),
   })
-  const liveBuses = createLiveBusScene(city.group, tracker)
+  const liveBuses = createLiveBusScene(city.group, tracker, {
+    fogUniforms: city.atmosphere.fogUniforms,
+    colorGrading: city.colorGrading,
+  })
   // The city draws the real streets that run below the viaducts
   infraMats.roadGround.visible = false
 
@@ -1456,10 +1486,13 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
     const existing = stripeMaterialsByLine.get(key)
     if (existing) return existing
     const mat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: resolveLineColor(lineId, linesById, initialLineColor),
-        roughness: 0.42,
-        metalness: 0.14,
+        roughness: 0.28,
+        metalness: 0.28,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.35,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
@@ -1470,10 +1503,14 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
 
   const stripeMat = getLineStripeMaterial(tracks[0]?.lineId)
   const glassMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: preset0.windowColor,
-      roughness: 0.15,
-      metalness: 0.24,
+      roughness: 0.06,
+      metalness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      reflectivity: 0.95,
+      envMapIntensity: 1.65,
       emissive: preset0.windowEmissive,
       emissiveIntensity: preset0.windowEmissiveIntensity,
       vertexColors: true,
@@ -1561,37 +1598,53 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
 
   const trainMaterials = {
     body: trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#f2f5f8',
-        roughness: 0.34,
-        metalness: 0.22,
+        roughness: 0.24,
+        metalness: 0.42,
+        normalMap: sharedPbr.brushedMetal.normalMap,
+        normalScale: new THREE.Vector2(0.16, 0.16),
+        roughnessMap: sharedPbr.brushedMetal.roughnessMap,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.09,
+        envMapIntensity: 1.38,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
     ),
     roof: trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#dce3e9',
-        roughness: 0.44,
-        metalness: 0.26,
+        roughness: 0.36,
+        metalness: 0.36,
+        normalMap: sharedPbr.brushedMetal.normalMap,
+        normalScale: new THREE.Vector2(0.14, 0.14),
+        clearcoat: 0.4,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 1.15,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
     ),
     metal: trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#93a4b4',
-        roughness: 0.38,
-        metalness: 0.62,
+        color: '#a3b3c2',
+        roughness: 0.26,
+        metalness: 0.82,
+        normalMap: sharedPbr.brushedMetal.normalMap,
+        normalScale: new THREE.Vector2(0.2, 0.2),
+        roughnessMap: sharedPbr.brushedMetal.roughnessMap,
+        envMapIntensity: 1.45,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
     ),
     dark: trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#19242e',
-        roughness: 0.78,
-        metalness: 0.14,
+        color: '#18222c',
+        roughness: 0.72,
+        metalness: 0.18,
+        envMapIntensity: 0.85,
         vertexColors: true,
         side: THREE.DoubleSide,
       }),
@@ -1786,11 +1839,16 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
       if (!hasTrainList && state.cars.length === 0) return
 
       const lightingMode = state.lighting ?? (isDark ? 'night' : 'day')
+      const weather: WeatherCondition = state.weather ?? 'clear'
+      if (state.quality && state.quality !== city.qualityTier()) {
+        city.setQualityTier(state.quality, renderer)
+      }
       const lightingChanged = lightingMode !== lastLightingMode
       if (lightingChanged) {
         lastLightingMode = lightingMode
         applyLightingMode(lightingMode)
       }
+      applyInfraWetness?.(weather === 'rain' ? 1 : weather === 'fog' ? 0.25 : 0)
       const preset = LIGHTING_PRESETS[lightingMode]
 
       let trainsToRender: readonly MetroRideTrainInstance[]
@@ -1906,6 +1964,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
           reducedMotion,
           festive: isFestive,
           lighting: lightingMode,
+          weather,
           eye,
         },
         () => true,
@@ -1915,6 +1974,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
         frameOrigin,
         frameMetres,
         lighting: lightingMode,
+        weather,
         dtSec: renderDtSec,
         frameSec,
         eye,
@@ -2113,6 +2173,9 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
         !insideCab && surfaceVisible,
         sightTrain,
       )
+      if (surfaceVisible) {
+        city.updateReflections({ renderer, camera })
+      }
 
       if (effectsActive) {
         seasonalEffects.update({

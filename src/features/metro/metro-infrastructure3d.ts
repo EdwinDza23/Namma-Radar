@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { SharedPbrTextures } from '../../core/rendering/pbr-textures.ts'
 import type { ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
 import {
@@ -146,9 +147,11 @@ export function createRoadSurfaceTexture(options: {
 export function createInfrastructureMaterials(
   tracker: ThreeResourceTracker,
   initialMode: RideLightingMode,
+  pbr?: SharedPbrTextures,
 ): {
   materials: InfrastructureMaterials
   applyLighting: (mode: RideLightingMode) => void
+  applyWetness?: (wetness: number) => void
 } {
   const isDark = initialMode === 'night'
   // Share one 256×256 road texture between ground arterial and elevated flyover materials
@@ -161,9 +164,13 @@ export function createInfrastructureMaterials(
     roadGround: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: roadTex,
+        normalMap: pbr?.asphalt.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: pbr?.asphalt.roughnessMap,
         color: isDark ? 0x62707d : 0xd5dbe0,
-        roughness: 0.92,
-        metalness: 0.04,
+        roughness: 0.9,
+        metalness: 0.05,
+        envMapIntensity: 0.9,
         transparent: true,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -172,71 +179,102 @@ export function createInfrastructureMaterials(
     roadFlyover: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: roadTex,
+        normalMap: pbr?.asphalt.normalMap,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughnessMap: pbr?.asphalt.roughnessMap,
         color: isDark ? 0x707e8c : 0xe4e8ec,
-        roughness: 0.88,
+        roughness: 0.86,
         metalness: 0.05,
+        envMapIntensity: 0.9,
       }),
     ),
     roadMedianCurb: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.35, 0.35),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x4b5763 : 0xbec5cc,
-        roughness: 0.86,
+        roughness: 0.88,
+        envMapIntensity: 0.72,
       }),
     ),
     barrier: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x576674 : 0xdbe0e5,
-        roughness: 0.82,
+        roughness: 0.84,
+        envMapIntensity: 0.76,
       }),
     ),
     railBar: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         color: isDark ? 0x8695a3 : 0x5c6873,
-        metalness: 0.62,
-        roughness: 0.36,
+        metalness: 0.76,
+        roughness: 0.28,
+        envMapIntensity: 1.25,
       }),
     ),
     concreteDeck: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.38, 0.38),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x465664 : 0xd2d7dc,
-        roughness: 0.84,
+        roughness: 0.86,
+        envMapIntensity: 0.74,
       }),
     ),
     concreteGirder: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x364451 : 0xb8c0c7,
-        roughness: 0.88,
+        roughness: 0.9,
+        envMapIntensity: 0.68,
       }),
     ),
     concretePier: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x42515f : 0xc7cdd3,
-        roughness: 0.85,
+        roughness: 0.88,
+        envMapIntensity: 0.7,
       }),
     ),
     pierCapAccent: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         color: isDark ? 0x5a4c45 : 0xcf8458,
         roughness: 0.78,
+        envMapIntensity: 0.75,
       }),
     ),
     parapet: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: concreteTex,
+        normalMap: pbr?.concrete.normalMap,
+        normalScale: new THREE.Vector2(0.3, 0.3),
+        roughnessMap: pbr?.concrete.roughnessMap,
         color: isDark ? 0x546574 : 0xe2e6ea,
-        roughness: 0.76,
+        roughness: 0.78,
+        envMapIntensity: 0.8,
       }),
     ),
     pole: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         color: isDark ? 0x2c3844 : 0x626f7b,
-        metalness: 0.5,
-        roughness: 0.48,
+        metalness: 0.68,
+        roughness: 0.38,
+        envMapIntensity: 1.15,
       }),
     ),
     lampGlow: tracker.trackMat(
@@ -326,7 +364,17 @@ export function createInfrastructureMaterials(
     }
   }
 
-  return { materials, applyLighting }
+  const applyWetness = (wetness: number) => {
+    const w = Math.max(0, Math.min(1, wetness))
+    materials.roadFlyover.roughness = 0.86 - w * 0.62
+    materials.roadFlyover.envMapIntensity = 0.9 + w * 0.95
+    materials.concreteDeck.roughness = 0.86 - w * 0.34
+    materials.concretePier.roughness = 0.88 - w * 0.28
+    materials.parapet.roughness = 0.78 - w * 0.28
+    materials.barrier.roughness = 0.84 - w * 0.28
+  }
+
+  return { materials, applyLighting, applyWetness }
 }
 
 /**

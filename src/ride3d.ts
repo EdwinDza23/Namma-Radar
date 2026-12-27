@@ -1,5 +1,10 @@
 import * as THREE from 'three'
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapInstance } from 'maplibre-gl'
+import { createVolumetricFogUniforms } from './core/rendering/atmospheric-fog.ts'
+import {
+  createColorGradingUniforms,
+  type RenderQualityTier,
+} from './core/rendering/render-quality.ts'
 import {
   createMapLibreThreeRenderer,
   createSightlineClip,
@@ -8,6 +13,7 @@ import {
 } from './core/ride3d-utils.ts'
 import { createShaderGate } from './core/shader-gate.ts'
 import type { RideCamera, RideLightingMode } from './core/tracking.ts'
+import type { WeatherCondition } from './core/weather.ts'
 import { createLiveBusScene, toLiveVehicle, type LiveBus } from './features/bmtc/bus-fleet3d.ts'
 import {
   createBusRoadScene,
@@ -26,6 +32,8 @@ export type RideBusPoint = Omit<LiveBus, 'id'>
 export type RideBusState = RideBusPoint & {
   camera?: RideCamera
   lighting?: RideLightingMode
+  weather?: WeatherCondition
+  quality?: RenderQualityTier
   /** The road being driven on; 'loading' holds the street back until its shape has arrived. */
   road?: BusRoad | 'loading'
   /** Other live buses close by. */
@@ -49,7 +57,9 @@ export function createRideBusLayer(
   const world = new THREE.Group()
   scene.add(world)
   const tracker = createThreeResourceTracker()
-  const buses = createLiveBusScene(world, tracker)
+  const fogUniforms = createVolumetricFogUniforms()
+  const colorGrading = createColorGradingUniforms()
+  const buses = createLiveBusScene(world, tracker, { fogUniforms, colorGrading })
   const sightline = createSightlineClip()
   const shaders = createShaderGate()
 
@@ -90,6 +100,8 @@ export function createRideBusLayer(
           parent: world,
           tracker,
           compact,
+          fogUniforms,
+          colorGrading,
           imagery,
           sightline,
           map: mapInstance,
@@ -134,6 +146,10 @@ export function createRideBusLayer(
 
       const ridden: LiveBus = { ...state, id: 'ridden' }
       const shown = [ridden, ...(state.others ?? []).slice(0, MAX_OTHER_BUSES)]
+      const weather: WeatherCondition = state.weather ?? 'clear'
+      if (state.quality && state.quality !== city.qualityTier()) {
+        city.setQualityTier(state.quality, renderer)
+      }
       buses.update(
         shown,
         {
@@ -143,6 +159,7 @@ export function createRideBusLayer(
           reducedMotion,
           festive,
           lighting: mode,
+          weather,
           eye,
           recorded: state.recorded,
         },
@@ -154,6 +171,7 @@ export function createRideBusLayer(
         frameOrigin: origin,
         frameMetres: metres,
         lighting: mode,
+        weather,
         dtSec,
         frameSec,
         eye,
@@ -175,6 +193,7 @@ export function createRideBusLayer(
       eye.setFromMatrixPosition(camera.matrixWorld)
       const outside = state.camera !== 'front' && state.camera !== 'window'
       sightline.aim(eye, outside)
+      city.updateReflections({ renderer, camera })
 
       const effectsActive = seasonalEffects.sync(
         festive && street !== undefined ? activeEventId : undefined,
