@@ -46,12 +46,14 @@ export {
   type ChristmasSnow3DUpdateParams,
 } from './christmas-snow3d.ts'
 export {
+  DEFAULT_TRACK_SNOW_GEOMETRY,
   buildTrackSnowRibbonGeometry,
   createChristmasTrackSnowSystem,
   type ChristmasTrackSnowOptions,
   type ChristmasTrackSnowSystem,
   type ChristmasTrackSnowUpdateParams,
   type TrackSnowFieldSample,
+  type TrackSnowGeometrySpec,
   type TrackSnowLegRegistration,
   type TrackSnowMeshEntry,
   type TrackSnowTrainCarInput,

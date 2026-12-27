@@ -7,6 +7,7 @@ import { createChristmasSnowSystem, type ChristmasSnow3DSystem } from './christm
 import {
   createChristmasTrackSnowSystem,
   type ChristmasTrackSnowSystem,
+  type TrackSnowGeometrySpec,
   type TrackSnowTrainCarInput,
 } from './christmas-track-snow.ts'
 import type { FestiveConsist } from './christmas-train-decor.ts'
@@ -27,6 +28,10 @@ export type ChristmasRideSceneOptions = {
   compact: boolean
   /** Snow between the rails; off for rides on a road. */
   trackSnow?: boolean
+  /** Injected track geometry dimensions so snow ribbons stay decoupled from Metro constants. */
+  trackGeometry?: TrackSnowGeometrySpec
+  /** Optional callback invoked if asynchronous shader pre-compilation fails. */
+  onError?: (error: unknown) => void
 }
 
 export type ChristmasRideFrame = {
@@ -56,6 +61,9 @@ export type ChristmasRideScene = {
   dispose: () => void
   /** True once everything is built and its shaders are compiled. */
   readonly isReady: boolean
+  /** True when asynchronous shader compilation failed; caller may dispose and retry. */
+  readonly isFailed: boolean
+  readonly compileError: unknown
 }
 
 /**
@@ -70,6 +78,8 @@ export function createChristmasRideScene(options: ChristmasRideSceneOptions): Ch
   let anchor: { x: number; y: number; metres: number } | undefined
   const compiled = new Set<THREE.Material>()
   let ready = false
+  let failed = false
+  let compileError: unknown
   let disposed = false
 
   const buildSteps: ((frame: ChristmasRideFrame) => void)[] = [
@@ -77,7 +87,12 @@ export function createChristmasRideScene(options: ChristmasRideSceneOptions): Ch
       snow = createChristmasSnowSystem({ lighting, reducedMotion })
       snow.setVisible(false)
       worldGroup.add(snow.group)
-      trackSnow = createChristmasTrackSnowSystem({ lighting, reducedMotion, compact })
+      trackSnow = createChristmasTrackSnowSystem({
+        lighting,
+        reducedMotion,
+        compact,
+        trackGeometry: options.trackGeometry,
+      })
       worldGroup.add(trackSnow.scatterGroup)
     },
     ...legs.flatMap((leg, i) => {
@@ -108,18 +123,35 @@ export function createChristmasRideScene(options: ChristmasRideSceneOptions): Ch
           }
         })
       }
-      void Promise.all(roots.map((root) => renderer.compileAsync(root, camera, scene))).then(() => {
-        if (disposed) return
-        ready = true
-        trackSnow!.setVisible(true)
-        festive!.group.visible = true
-      })
+      void Promise.all(roots.map((root) => renderer.compileAsync(root, camera, scene))).then(
+        () => {
+          if (disposed || failed) return
+          ready = true
+          trackSnow?.setVisible(true)
+          festive && (festive.group.visible = true)
+        },
+        (error: unknown) => {
+          if (disposed) return
+          failed = true
+          compileError = error
+          snow?.setVisible(false)
+          trackSnow?.setVisible(false)
+          if (festive) festive.group.visible = false
+          options.onError?.(error)
+        },
+      )
     },
   ]
 
   return {
     get isReady() {
       return ready
+    },
+    get isFailed() {
+      return failed
+    },
+    get compileError() {
+      return compileError
     },
     update(frame) {
       if (disposed) return

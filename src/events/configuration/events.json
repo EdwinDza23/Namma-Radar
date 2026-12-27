@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "events": [
+    {
+      "schema": 1,
+      "id": "christmas",
+      "name": "Christmas Mode",
+      "description": "Seasonal snowfall, Santa sleigh flypast, festive transit and city lights, greeting banner, and public-domain carol playlist.",
+      "version": "1.0.0",
+      "category": "seasonal",
+      "status": "scheduled",
+      "activationMode": "manual",
+      "priority": 100,
+      "scopes": ["map-2d", "metro-3d", "bus-3d", "ui-overlay", "audio"],
+      "exclusiveGroup": "seasonal-theme",
+      "schedule": {
+        "startDate": "2026-12-20T00:00:00+05:30",
+        "endDate": "2026-12-30T23:59:59+05:30",
+        "timezone": "Asia/Kolkata",
+        "recurrence": "annual"
+      },
+      "effects": [
+        {
+          "id": "snow-2d",
+          "pluginType": "canvas-particles-2d",
+          "enabled": true,
+          "scopes": ["map-2d"],
+          "options": {
+            "preset": "snow",
+            "maxParticles": 90,
+            "reducedParticles": 28
+          }
+        },
+        {
+          "id": "snow-3d",
+          "pluginType": "three-gpu-snow",
+          "enabled": true,
+          "scopes": ["metro-3d", "bus-3d"],
+          "options": {
+            "maxParticles": 2800,
+            "reducedParticles": 450,
+            "volumeMeters": [280, 280, 120]
+          }
+        },
+        {
+          "id": "track-snow",
+          "pluginType": "metro-track-snow",
+          "enabled": true,
+          "scopes": ["metro-3d"],
+          "options": {
+            "fieldSize": 256,
+            "compactFieldSize": 128,
+            "windowMeters": 220,
+            "scatterMaxParticles": 480
+          }
+        },
+        {
+          "id": "sleigh-flypast",
+          "pluginType": "three-sleigh-flypast",
+          "enabled": true,
+          "scopes": ["metro-3d", "bus-3d"],
+          "options": {
+            "scale": 1.7,
+            "altitudeMeters": 12,
+            "passDurationSec": 32,
+            "gapSec": 6
+          }
+        },
+        {
+          "id": "festive-decor",
+          "pluginType": "three-city-decor",
+          "enabled": true,
+          "scopes": ["metro-3d", "bus-3d"],
+          "options": {
+            "maxDecoratedCars": 96,
+            "cityRadiusMeters": 460,
+            "compactCityRadiusMeters": 300
+          }
+        },
+        {
+          "id": "greeting-banner",
+          "pluginType": "ui-greeting-banner",
+          "enabled": true,
+          "scopes": ["ui-overlay"],
+          "options": {
+            "title": "Merry Christmas, Bengaluru",
+            "subtitle": "It's snowing on the map and in Metro 3D.",
+            "icon": "tree-pine",
+            "storageKey": "bmtcradar-christmas-greeting"
+          }
+        },
+        {
+          "id": "theme-tokens",
+          "pluginType": "theme-tokens",
+          "enabled": true,
+          "scopes": ["global", "ui-overlay"],
+          "options": {
+            "className": "is-christmas",
+            "tokens": {
+              "--festive-berry": "#b3262e",
+              "--festive-focus": "#0c5945"
+            }
+          }
+        }
+      ],
+      "animation": {
+        "enabled": true,
+        "respectReducedMotion": true,
+        "fpsLimit": 60,
+        "preset": "snowfall-gentle"
+      },
+      "sound": {
+        "enabled": true,
+        "defaultMuted": false,
+        "volume": 0.5,
+        "fadeInMs": 1200,
+        "loop": true,
+        "tracks": [
+          {
+            "id": "jingle-bells",
+            "title": "Jingle Bells",
+            "src": "/audio/christmas/jingle-bells.mp3"
+          },
+          {
+            "id": "we-wish-you-a-merry-christmas",
+            "title": "We Wish You a Merry Christmas",
+            "src": "/audio/christmas/we-wish-you-a-merry-christmas.mp3"
+          },
+          {
+            "id": "joy-to-the-world",
+            "title": "Joy to the World",
+            "src": "/audio/christmas/joy-to-the-world.mp3"
+          }
+        ]
+      },
+      "theme": {
+        "enabled": true,
+        "className": "is-christmas",
+        "tokens": {
+          "--festive-berry": "#b3262e",
+          "--festive-berry-dark": "#cf3a42",
+          "--festive-focus": "#0c5945",
+          "--festive-focus-dark": "#9fe3c6"
+        },
+        "lightingOverrides": {
+          "day": { "core": 0.96, "halo": 0.12, "lift": 0.05, "glow": 0.35 },
+          "sunset": { "core": 1, "halo": 0.48, "lift": 0.16, "glow": 0.8 },
+          "night": { "core": 1, "halo": 0.75, "lift": 0.34, "glow": 1.15 }
+        }
+      },
+      "settings": {
+        "storageKey": "bmtcradar-christmas",
+        "greetingStorageKey": "bmtcradar-christmas-greeting",
+        "supports3DScene": true,
+        "toggleAriaLabel": "Christmas Mode",
+        "dismissAriaLabel": "Dismiss Christmas greeting",
+        "musicAriaLabel": "Christmas music",
+        "nextSongAriaLabel": "Next Christmas song"
+      },
+      "tags": ["winter", "christmas", "snow", "sleigh", "audio"]
+    },
+    {
+      "schema": 1,
+      "id": "new-year",
+      "name": "New Year Mode",
+      "description": "Festive fireworks, confetti overlay, warm gold celebration theme, and greeting banner welcoming the new year in Bengaluru.",
+      "version": "1.0.0",
+      "category": "holiday",
+      "status": "scheduled",
+      "activationMode": "manual",
+      "priority": 110,
+      "scopes": ["map-2d", "ui-overlay"],
+      "exclusiveGroup": "seasonal-theme",
+      "schedule": {
+        "startDate": "2026-12-31T00:00:00+05:30",
+        "endDate": "2027-01-02T23:59:59+05:30",
+        "timezone": "Asia/Kolkata",
+        "recurrence": "annual"
+      },
+      "effects": [
+        {
+          "id": "fireworks-2d",
+          "pluginType": "canvas-particles-2d",
+          "enabled": true,
+          "scopes": ["map-2d"],
+          "options": {
+            "preset": "fireworks",
+            "maxParticles": 80,
+            "reducedParticles": 24
+          }
+        },
+        {
+          "id": "confetti-2d",
+          "pluginType": "canvas-particles-2d",
+          "enabled": true,
+          "scopes": ["map-2d"],
+          "options": {
+            "preset": "confetti",
+            "maxParticles": 45,
+            "reducedParticles": 16
+          }
+        },
+        {
+          "id": "greeting-banner",
+          "pluginType": "ui-greeting-banner",
+          "enabled": true,
+          "scopes": ["ui-overlay"],
+          "options": {
+            "title": "Happy New Year, Bengaluru",
+            "subtitle": "Wishing you smooth rides across the city in 2027.",
+            "icon": "sparkles",
+            "storageKey": "bmtcradar-new-year-greeting"
+          }
+        },
+        {
+          "id": "theme-tokens",
+          "pluginType": "theme-tokens",
+          "enabled": true,
+          "scopes": ["global", "ui-overlay"],
+          "options": {
+            "className": "is-new-year",
+            "tokens": {
+              "--festive-gold": "#b45309",
+              "--festive-gold-focus": "#92400e"
+            }
+          }
+        }
+      ],
+      "animation": {
+        "enabled": true,
+        "respectReducedMotion": true,
+        "fpsLimit": 60,
+        "preset": "fireworks-celebration"
+      },
+      "sound": {
+        "enabled": false,
+        "defaultMuted": true,
+        "volume": 0.4,
+        "fadeInMs": 800,
+        "loop": false,
+        "tracks": []
+      },
+      "theme": {
+        "enabled": true,
+        "className": "is-new-year",
+        "tokens": {
+          "--festive-gold": "#b45309",
+          "--festive-gold-dark": "#d97706"
+        }
+      },
+      "settings": {
+        "storageKey": "bmtcradar-new-year",
+        "greetingStorageKey": "bmtcradar-new-year-greeting",
+        "supports3DScene": false,
+        "toggleAriaLabel": "New Year Mode",
+        "dismissAriaLabel": "Dismiss New Year greeting"
+      },
+      "tags": ["new-year", "fireworks", "confetti", "celebration"]
+    }
+  ]
+}

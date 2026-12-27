@@ -306,14 +306,23 @@ export function createBusFactory(
               festive!.add(bulbs)
             })
             hull.add(festive)
+          } else if (!on && festive) {
+            // Release per-bus instanced GPU buffers instead of keeping festive meshes hidden.
+            festive.removeFromParent()
+            festive.traverse((object) => {
+              if (object instanceof THREE.InstancedMesh) object.dispose()
+            })
+            festive.clear()
+            festive = undefined
           }
-          if (festive) festive.visible = on
         },
         dispose() {
           root.removeFromParent()
           festive?.traverse((object) => {
             if (object instanceof THREE.InstancedMesh) object.dispose()
           })
+          festive?.clear()
+          festive = undefined
           boardMat.map?.dispose()
           boardMat.dispose()
           body.dispose()

@@ -55,8 +55,11 @@ import { RIDE_LIGHTS } from '../city/city-atmosphere3d.ts'
 import { createCityEnvironment } from '../city/city-environment3d.ts'
 import { createLiveBusScene, toLiveVehicle, type LiveBus } from '../bmtc/bus-fleet3d.ts'
 import { createDeckTraffic } from './metro-traffic3d.ts'
-import type { ChristmasRideScene } from '../christmas/christmas-ride-scene.ts'
-import type { TrackSnowTrainCarInput } from '../christmas/christmas-track-snow.ts'
+import {
+  createEvent3DSceneHost,
+  hasEvent3DScene,
+} from '../../events/ecosystem/event-3d-registry.ts'
+import type { Event3DVehicleCarPose } from '../../events/plugins/renderer-host-adapter.ts'
 import {
   buildCumulativeDistances,
   nearestCoordIndexRange,
@@ -101,6 +104,8 @@ export type MetroRideRenderState = {
   trains?: MetroRideTrainInstance[]
   focusOrigin?: { lat: number; lon: number }
   christmasMode?: boolean
+  /** Generic active event ID resolved through the dynamic 3D scene registry. */
+  activeEventId?: string
   /** Metres the camera was raised to stay above sea level; the scene is raised to match. */
   sceneLiftMeters?: number
   /** Real BMTC buses on the streets nearby. */
@@ -117,6 +122,7 @@ export type CreateRideMetroLayerOptions = {
   map?: MapInstance
   isDark: boolean
   christmasMode?: boolean
+  activeEventId?: string
   /** XYZ template of the satellite imagery shown on the ground, so that roofs match it. */
   imagery?: string
   getRideState: () => MetroRideRenderState | undefined
@@ -1693,23 +1699,13 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
   const translate = new THREE.Matrix4()
   const scale = new THREE.Matrix4()
   let renderer: THREE.WebGLRenderer | undefined
-  // Loaded on first use, so Christmas Mode costs nothing while it stays off
-  let christmasModule: typeof import('../christmas/christmas-ride-scene.ts') | undefined
-  let christmasRequested = false
-  let christmas: ChristmasRideScene | undefined
-  const loadChristmas = () => {
-    if (christmasRequested) return
-    christmasRequested = true
-    import('../christmas/christmas-ride-scene.ts').then(
-      (module) => {
-        christmasModule = module
-        map?.triggerRepaint()
-      },
-      (error: unknown) => console.warn('Christmas Mode could not be loaded in 3D:', error),
-    )
-  }
+  // Loaded on first use via dynamic 3D scene registry, so seasonal effects cost nothing while inactive.
+  const seasonalEffects = createEvent3DSceneHost({
+    onLoaded: () => map?.triggerRepaint(),
+    onError: (error) => console.warn('Seasonal 3D effects could not be loaded:', error),
+  })
   const sightTrain = { front: new THREE.Vector3(), rear: new THREE.Vector3(), spread: 24 }
-  const snowCarsBuf: TrackSnowTrainCarInput[] = []
+  const snowCarsBuf: Event3DVehicleCarPose[] = []
   let lastLightingMode: RideLightingMode | undefined
   const resolveCarElevation = (
     carMerc: MercatorCoordinate,
@@ -1897,7 +1893,10 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
           : dampScalar(surfaceHeight, surfaceTarget, 6, renderDtSec)
       const surfaceVisible = surfaceHeight > 0.02
       const buses = surfaceVisible ? (state.buses ?? NO_BUSES) : NO_BUSES
-      const isFestive = (state.christmasMode ?? options.christmasMode) === true
+      const activeEventId =
+        state.activeEventId ??
+        (state.christmasMode ?? options.christmasMode ? 'christmas' : undefined)
+      const isFestive = Boolean(activeEventId && hasEvent3DScene(activeEventId))
       liveBuses.update(
         buses,
         {
@@ -1944,24 +1943,28 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
         atmosphere.setDaylight(1 - 0.8 * tunnelLight)
       }
 
-      if (!(state.christmasMode ?? options.christmasMode)) {
-        christmas?.dispose()
-        christmas = undefined
-      } else if (!christmasModule) {
-        loadChristmas()
-      } else {
-        christmas ??= christmasModule.createChristmasRideScene({
-          renderer,
-          scene,
-          camera,
-          worldGroup,
-          legs: legEntries,
-          cityGroup: city.blocks,
-          lighting: lightingMode,
-          reducedMotion: motionQuery?.matches === true,
-          compact,
-        })
-      }
+      const effectsActive = seasonalEffects.sync(
+        isFestive ? activeEventId : undefined,
+        () => {
+          if (!renderer) return undefined
+          return {
+            renderer,
+            scene,
+            camera,
+            worldGroup,
+            legs: legEntries,
+            cityGroup: city.blocks,
+            lighting: lightingMode,
+            reducedMotion: motionQuery?.matches === true,
+            compact,
+            trackGeometry: {
+              deckHalfWidthMeters: METRO_DOUBLE_TRACK_DECK_HALF_WIDTH_METERS,
+              trackHalfSpacingMeters: METRO_TRACK_HALF_SPACING_METERS,
+              railHalfGaugeMeters: METRO_RAIL_HALF_GAUGE_METERS,
+            },
+          }
+        },
+      )
 
       // Smoothly boost train headlight illumination when inside underground tunnels even during day mode
       const inTunnel = focusLeadElev !== undefined ? focusLeadElev.zMeters < -0.5 : targetBaseZ < -0.5
@@ -2073,7 +2076,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
             carMesh.rotation.order = 'ZXY'
             carMesh.rotation.set(poseElev.pitchRad, 0, -(carPose.bearing * Math.PI) / 180)
 
-            if (christmas) {
+            if (effectsActive) {
               snowCarsBuf.push({
                 lat: carPose.lat,
                 lon: carPose.lon,
@@ -2111,37 +2114,39 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
         sightTrain,
       )
 
-      christmas?.update({
-        timeSec: renderNowMs / 1000,
-        dtSec: renderDtSec,
-        lighting: lightingMode,
-        reducedMotion: motionQuery?.matches === true,
-        frameOrigin,
-        frameMetres,
-        baseZMeters: smoothedBaseZ,
-        cars: snowCarsBuf,
-        projectLonLat: (lon, lat) => {
-          const m = MercatorCoordinate.fromLngLat([lon, lat])
-          return {
-            x: (m.x - frameOrigin.x) / frameMetres,
-            y: (frameOrigin.y - m.y) / frameMetres,
-          }
-        },
-        focus:
-          leadCar0 && focusLeadMerc
-            ? {
-                x: (focusLeadMerc.x - frameOrigin.x) / frameMetres,
-                y: (frameOrigin.y - focusLeadMerc.y) / frameMetres,
-                bearing: leadCar0.bearing,
-              }
-            : undefined,
-        surfaceVisible,
-        trainsVisible: trainRoot.visible,
-        consists: consistPool,
-        projection: viewProjection,
-        viewportWidth: renderer.domElement.width,
-        viewportHeight: renderer.domElement.height,
-      })
+      if (effectsActive) {
+        seasonalEffects.update({
+          timeSec: renderNowMs / 1000,
+          dtSec: renderDtSec,
+          lighting: lightingMode,
+          reducedMotion: motionQuery?.matches === true,
+          frameOrigin,
+          frameMetres,
+          baseZMeters: smoothedBaseZ,
+          cars: snowCarsBuf,
+          projectLonLat: (lon, lat) => {
+            const m = MercatorCoordinate.fromLngLat([lon, lat])
+            return {
+              x: (m.x - frameOrigin.x) / frameMetres,
+              y: (frameOrigin.y - m.y) / frameMetres,
+            }
+          },
+          focus:
+            leadCar0 && focusLeadMerc
+              ? {
+                  x: (focusLeadMerc.x - frameOrigin.x) / frameMetres,
+                  y: (frameOrigin.y - focusLeadMerc.y) / frameMetres,
+                  bearing: leadCar0.bearing,
+                }
+              : undefined,
+          surfaceVisible,
+          trainsVisible: trainRoot.visible,
+          consists: consistPool,
+          projection: viewProjection,
+          viewportWidth: renderer.domElement.width,
+          viewportHeight: renderer.domElement.height,
+        })
+      }
 
       renderer.resetState()
       renderer.clearDepth()
@@ -2158,8 +2163,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
       consistPool.length = 0
       stripeMaterialsByLine.clear()
       lineEdgeMaterialsByLine.clear()
-      christmas?.dispose()
-      christmas = undefined
+      seasonalEffects.dispose()
       liveBuses.dispose()
       city.dispose()
       scene.traverse((obj) => {
