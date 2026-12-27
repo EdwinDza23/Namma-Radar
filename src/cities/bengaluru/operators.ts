@@ -18,7 +18,7 @@ export const BENGALURU_OPERATORS: readonly TransitOperator[] = [
       {
         id: 'airport',
         label: 'Vayu Vajra',
-        markerIcon: 'bus-airport',
+        markerIcon: 'bus-purple',
         color: '#0e7490',
         routeNumberPrefixes: ['KIA'],
         keywords: ['kia', 'vayu', 'airport'],
@@ -34,7 +34,7 @@ export const BENGALURU_OPERATORS: readonly TransitOperator[] = [
       {
         id: 'electric',
         label: 'Electric',
-        markerIcon: 'bus-electric',
+        markerIcon: 'bus-blue',
         color: '#15803d',
         keywords: ['electric', 'ev'],
       },

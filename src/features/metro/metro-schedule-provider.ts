@@ -19,7 +19,13 @@ import type {
   MetroTrainReversalPhase,
   MetroTrainTrackRole,
 } from './metro-live.ts'
-import { loadMetroInfrastructure, loadMetroNetwork, loadMetroSchedules, loadMetroShapes } from './metro-network.ts'
+import {
+  loadMetroInfrastructure,
+  loadMetroNetwork,
+  loadMetroSchedules,
+  loadMetroShapes,
+  type MetroLoaderOptions,
+} from './metro-network.ts'
 import { getMetroCarOffsets, getMetroMotionSpec } from './metro-line-profiles.ts'
 import { createTrackRuns, planSegmentRun, type MetroSegmentRun } from './metro-motion.ts'
 import { getActiveMetroServiceIds, getIstDateAndTimeSec } from './metro-routing.ts'
@@ -1434,12 +1440,13 @@ export function createMetroScheduleProvider(
 
 export async function loadMetroScheduleProvider(
   signal?: AbortSignal,
+  options?: MetroLoaderOptions,
 ): Promise<MetroTrainFeedProvider> {
   const [network, schedules, shapes, infrastructure] = await Promise.all([
-    loadMetroNetwork(signal),
-    loadMetroSchedules(signal),
-    loadMetroShapes(signal),
-    loadMetroInfrastructure(signal),
+    loadMetroNetwork(signal, options),
+    loadMetroSchedules(signal, options),
+    loadMetroShapes(signal, options),
+    loadMetroInfrastructure(signal, options),
   ])
   return createMetroScheduleProvider(
     { network, schedules, shapes, infrastructure },

@@ -36,6 +36,8 @@ import {
   type CityUrlSyncResult,
 } from '../cities/url-sync.ts'
 import { cityCacheManager } from '../data/cache.ts'
+import { clearCityStreetsCache } from '../features/city/city-streets.ts'
+import { clearCityTilesCache } from '../features/city/city-tiles.ts'
 import type { LocalProjection } from '../core/geo.ts'
 
 export { CITY_QUERY_PARAM, buildCitySearch, resolveCityFromSearch, type CityUrlSyncResult }
@@ -96,6 +98,8 @@ export function CityProvider({ children, initialCityId }: CityProviderProps) {
       cityAbortRef.current.abort()
       cityAbortRef.current = new AbortController()
       cityCacheManager.clearCity(previousCityId)
+      clearCityStreetsCache(previousCityId)
+      clearCityTilesCache(previousCityId)
 
       activeCityIdRef.current = nextResolved.city.id
       setResolved(nextResolved)

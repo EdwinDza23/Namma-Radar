@@ -1,3 +1,12 @@
+import { getCityProviders, getDatasetPath } from '../../cities/config-service.ts'
+import { getDefaultCity } from '../../cities/index.ts'
+import type { City, CityId, DataProvider } from '../../core/models/index.ts'
+import {
+  DatasetUnavailableError,
+  loadCityDataset,
+  type CityLoaderContext,
+} from '../../core/transit/index.ts'
+import { cityCacheManager } from '../../data/cache.ts'
 import { validateMetroStationPair } from './metro-network.ts'
 import { getIstDateAndTimeSec } from './metro-routing.ts'
 import type {
@@ -15,20 +24,22 @@ import type { MetroNetworkSnapshot } from './metro.types.ts'
 export const METRO_FARE_DISCLAIMER =
   'Fare shown is an estimate based on the latest verified fare information. Final fare is subject to BMRCL ticketing rules. Namma Radar does not sell or issue Metro tickets.'
 
-let cachedCatalog: MetroFareCatalog | undefined
-let pendingCatalog: Promise<MetroFareCatalog> | undefined
-let cachedGtfsFares: GtfsFaresSnapshot | undefined
-let pendingGtfsFares: Promise<GtfsFaresSnapshot> | undefined
-let cachedMetadata: FareCatalogMetadata | undefined
-let pendingMetadata: Promise<FareCatalogMetadata | undefined> | undefined
+export interface MetroFareLoaderOptions extends CityLoaderContext {
+  city?: City
+  provider?: DataProvider
+}
 
-export function clearMetroFareCache(): void {
-  cachedCatalog = undefined
-  pendingCatalog = undefined
-  cachedGtfsFares = undefined
-  pendingGtfsFares = undefined
-  cachedMetadata = undefined
-  pendingMetadata = undefined
+function resolveMetroFareProvider(city: City, explicit?: DataProvider): DataProvider | undefined {
+  if (explicit) return explicit
+  return getCityProviders(city.id, { mode: 'metro', enabledOnly: true }).find(
+    (provider) => provider.kind === 'fare_catalog',
+  )
+}
+
+/** Clears cached Metro fare datasets for one city or across all cities. */
+export function clearMetroFareCache(cityId?: CityId): void {
+  if (cityId) cityCacheManager.clearCity(cityId)
+  else cityCacheManager.clearAll()
 }
 
 function isoDateFromTimestamp(timestampMs = Date.now()): string {
@@ -621,71 +632,77 @@ export function validateGtfsFaresSnapshot(data: unknown): GtfsFaresSnapshot {
   return candidate as GtfsFaresSnapshot
 }
 
-async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, { signal })
-  if (!response.ok) {
-    throw new Error(`Metro fare request failed (${response.status}): ${url}`)
-  }
-  return response.json()
+export async function loadMetroFareCatalog(
+  signal?: AbortSignal,
+  options?: MetroFareLoaderOptions,
+): Promise<MetroFareCatalog> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroFareProvider(city, options?.provider)
+  return loadCityDataset<MetroFareCatalog>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'metro-fares',
+    url: getDatasetPath(city, 'metroFares'),
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    validate: validateMetroFareCatalog,
+    label: 'Metro fare request',
+  })
 }
 
-export async function loadMetroFareCatalog(signal?: AbortSignal): Promise<MetroFareCatalog> {
-  if (cachedCatalog) return cachedCatalog
-  if (!pendingCatalog || signal) {
-    const request = fetchJson('/data/metro/fares.json', signal)
-      .then((raw) => {
-        const validated = validateMetroFareCatalog(raw)
-        cachedCatalog = validated
-        return validated
-      })
-      .finally(() => {
-        if (pendingCatalog === request) pendingCatalog = undefined
-      })
-    if (!signal) pendingCatalog = request
-    return request
-  }
-  return pendingCatalog
-}
-
-export async function loadMetroGtfsFares(signal?: AbortSignal): Promise<GtfsFaresSnapshot> {
-  if (cachedGtfsFares) return cachedGtfsFares
-  if (!pendingGtfsFares || signal) {
-    const request = fetchJson('/data/metro/fares-gtfs.json', signal)
-      .then((raw) => {
-        const validated = validateGtfsFaresSnapshot(raw)
-        cachedGtfsFares = validated
-        return validated
-      })
-      .finally(() => {
-        if (pendingGtfsFares === request) pendingGtfsFares = undefined
-      })
-    if (!signal) pendingGtfsFares = request
-    return request
-  }
-  return pendingGtfsFares
+export async function loadMetroGtfsFares(
+  signal?: AbortSignal,
+  options?: MetroFareLoaderOptions,
+): Promise<GtfsFaresSnapshot> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroFareProvider(city, options?.provider)
+  return loadCityDataset<GtfsFaresSnapshot>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'metro-gtfs-fares',
+    url: getDatasetPath(city, 'metroGtfsFares'),
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    validate: validateGtfsFaresSnapshot,
+    label: 'Metro fare request',
+  })
 }
 
 export async function loadMetroFareMetadata(
   signal?: AbortSignal,
+  options?: MetroFareLoaderOptions,
 ): Promise<FareCatalogMetadata | undefined> {
-  if (cachedMetadata) return cachedMetadata
-  if (!pendingMetadata || signal) {
-    const request = fetch('/data/metro/fares/metadata.json', { signal })
-      .then(async (response) => {
-        if (!response.ok) return undefined
-        const parsed = validateMetroFareMetadata(await response.json())
-        if (parsed) cachedMetadata = parsed
-        return parsed
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') throw error
-        return undefined
-      })
-      .finally(() => {
-        if (pendingMetadata === request) pendingMetadata = undefined
-      })
-    if (!signal) pendingMetadata = request
-    return request
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroFareProvider(city, options?.provider)
+  try {
+    return await loadCityDataset<FareCatalogMetadata | undefined>({
+      city,
+      cityId: city.id,
+      provider,
+      providerId: provider?.id,
+      datasetKey: 'metro-fare-metadata',
+      url: getDatasetPath(city, 'metroFareMetadata'),
+      cache: options?.cache ?? cityCacheManager,
+      cityEpoch: options?.cityEpoch,
+      getCurrentEpoch: options?.getCurrentEpoch,
+      fetchImpl: options?.fetchImpl,
+      signal,
+      validate: validateMetroFareMetadata,
+      label: 'Metro fare metadata request',
+    })
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    if (error instanceof DatasetUnavailableError) return undefined
+    return undefined
   }
-  return pendingMetadata
 }

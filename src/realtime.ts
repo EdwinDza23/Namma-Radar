@@ -1,143 +1,105 @@
-import { forEachInSlices } from './core/main-thread.ts'
-import type { Vehicle } from './types'
+import { getCityBounds, getLiveBusProviders } from './cities/config-service.ts'
+import { getDefaultCity } from './cities/index.ts'
+import type { City, DataProvider } from './core/models/index.ts'
+import {
+  createUnavailableTrackingResult,
+  type NormalizedVehicleFeed,
+} from './core/transit/index.ts'
+import {
+  decodeGtfsRtVehiclePositions,
+  decodeGtfsRtVehiclePositionsInSlices,
+  fetchGtfsRealtimeFeed,
+  type DecodedGtfsRtFeed,
+  type GtfsRealtimeAdapterResult,
+} from './data/providers/gtfs-realtime-provider.ts'
+import type { Vehicle } from './types.ts'
 
-const FEED_URL = 'https://maps.reclaim.city/bengaluru/rt/vehicle_positions.pb'
+export type VehiclePositions = DecodedGtfsRtFeed
 
-type Field = { number: number; wire: number; value: number | Uint8Array }
+/** Synchronous GTFS-Realtime protobuf decoder (re-exported from provider adapter). */
+export const decodeVehiclePositions = decodeGtfsRtVehiclePositions
 
-function varint(bytes: Uint8Array, start: number): [number, number] {
-  let value = 0
-  let shift = 0
-  let offset = start
-  while (offset < bytes.length) {
-    const byte = bytes[offset++]!
-    value += (byte & 0x7f) * 2 ** shift
-    if ((byte & 0x80) === 0) return [value, offset]
-    shift += 7
-    if (shift > 49) throw new Error('Invalid protobuf varint')
-  }
-  throw new Error('Unexpected end of protobuf message')
+/** Sliced GTFS-Realtime protobuf decoder keeping large feeds off the main thread. */
+export const decodeVehiclePositionsInSlices = decodeGtfsRtVehiclePositionsInSlices
+
+export interface FetchVehiclesOptions {
+  city?: City
+  provider?: DataProvider
+  cityEpoch?: number
+  getCurrentEpoch?: () => number
+  fetchImpl?: typeof fetch
+  nowMs?: number
 }
 
-function fields(bytes: Uint8Array): Field[] {
-  const result: Field[] = []
-  let offset = 0
-  while (offset < bytes.length) {
-    const [key, afterKey] = varint(bytes, offset)
-    offset = afterKey
-    const number = Math.floor(key / 8)
-    const wire = key & 7
-    if (wire === 0) {
-      const [value, next] = varint(bytes, offset)
-      result.push({ number, wire, value })
-      offset = next
-    } else if (wire === 2) {
-      const [length, next] = varint(bytes, offset)
-      const end = next + length
-      if (end > bytes.length) throw new Error('Invalid protobuf field length')
-      result.push({ number, wire, value: bytes.subarray(next, end) })
-      offset = end
-    } else if (wire === 1) {
-      if (offset + 8 > bytes.length) throw new Error('Invalid fixed64 field')
-      result.push({ number, wire, value: bytes.subarray(offset, offset + 8) })
-      offset += 8
-    } else if (wire === 5) {
-      if (offset + 4 > bytes.length) throw new Error('Invalid fixed32 field')
-      result.push({ number, wire, value: bytes.subarray(offset, offset + 4) })
-      offset += 4
-    } else {
-      throw new Error('Unsupported protobuf wire type')
-    }
-  }
-  return result
-}
-
-const textDecoder = new TextDecoder()
-
-function stringField(field: Field | undefined): string {
-  if (!(field?.value instanceof Uint8Array)) return ''
-  return textDecoder.decode(field.value)
-}
-
-function fixed32(field: Field | undefined): number | undefined {
-  if (!(field?.value instanceof Uint8Array) || field.value.length < 4) return undefined
-  return new DataView(field.value.buffer, field.value.byteOffset, 4).getFloat32(0, true)
-}
-
-function parseVehicle(
-  message: Uint8Array,
-  entityId: string,
-  feedTimestamp: number,
-): Vehicle | undefined {
-  const messageFields = fields(message)
-  const trip = messageFields.find((field) => field.number === 1 && field.wire === 2)
-  const position = messageFields.find((field) => field.number === 2 && field.wire === 2)
-  if (!(trip?.value instanceof Uint8Array) || !(position?.value instanceof Uint8Array))
+function resolveLiveBusProvider(city: City, explicit?: DataProvider): DataProvider | undefined {
+  if (explicit) return explicit
+  if (!city.features.hasLiveBusTracking || city.availability.busRealtime !== 'live') {
     return undefined
-
-  const tripFields = fields(trip.value)
-  const positionFields = fields(position.value)
-  const lat = fixed32(positionFields.find((field) => field.number === 1 && field.wire === 5))
-  const lon = fixed32(positionFields.find((field) => field.number === 2 && field.wire === 5))
-  if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
-    return undefined
-
-  const timestampField = messageFields.find((field) => field.number === 6 && field.wire === 0)
-  const bearing = fixed32(positionFields.find((field) => field.number === 3 && field.wire === 5))
-  const reportedSpeed = fixed32(
-    positionFields.find((field) => field.number === 5 && field.wire === 5),
-  )
-  return {
-    id: entityId,
-    tripId: stringField(tripFields.find((field) => field.number === 1 && field.wire === 2)),
-    routeId: stringField(tripFields.find((field) => field.number === 5 && field.wire === 2)),
-    lat,
-    lon,
-    bearing,
-    speed:
-      reportedSpeed !== undefined && reportedSpeed >= 0 && reportedSpeed <= 45
-        ? reportedSpeed
-        : undefined,
-    timestamp: typeof timestampField?.value === 'number' ? timestampField.value : feedTimestamp,
   }
+  return getLiveBusProviders(city.id)[0]
 }
 
-type VehiclePositions = { vehicles: Vehicle[]; timestamp: number }
-
-function readFeedField(field: Field, feed: VehiclePositions): void {
-  if (!(field.value instanceof Uint8Array)) return
-  if (field.number === 1) {
-    const headerTimestamp = fields(field.value).find((part) => part.number === 3 && part.wire === 0)
-    if (typeof headerTimestamp?.value === 'number') feed.timestamp = headerTimestamp.value
-  }
-  if (field.number === 2) {
-    const entityFields = fields(field.value)
-    const entityId = stringField(entityFields.find((part) => part.number === 1 && part.wire === 2))
-    const position = entityFields.find((part) => part.number === 4 && part.wire === 2)
-    if (position?.value instanceof Uint8Array) {
-      const vehicle = parseVehicle(position.value, entityId, feed.timestamp)
-      if (vehicle) feed.vehicles.push(vehicle)
+/**
+ * Fetches and normalizes live vehicle positions using the active city's configured live provider.
+ * Returns an honest `UNAVAILABLE` result (with zero network calls) when live tracking is not
+ * configured for the city.
+ */
+export async function fetchNormalizedVehicles(
+  options: FetchVehiclesOptions & { signal?: AbortSignal } = {},
+): Promise<GtfsRealtimeAdapterResult> {
+  const city = options.city ?? getDefaultCity()
+  const provider = resolveLiveBusProvider(city, options.provider)
+  if (!provider) {
+    const placeholder: DataProvider = {
+      id: `${city.id}-bus-rt-unavailable`,
+      cityId: city.id,
+      operatorIds: city.operatorIds.slice(0, 1),
+      modes: ['bus'],
+      kind: 'gtfs_rt_vehicle_positions',
+      access: 'public_remote',
+      name: `${city.name} Live Bus Tracking`,
+      endpoint: '',
+      format: 'protobuf',
+      attribution: 'Unavailable',
+      isOfficial: false,
+      isLiveSource: false,
+      enabled: false,
     }
+    const normalized: NormalizedVehicleFeed = createUnavailableTrackingResult(
+      city.id,
+      placeholder,
+      `Live bus tracking is unavailable for ${city.name}.`,
+      options.nowMs,
+    )
+    return { raw: { vehicles: [], timestamp: 0 }, normalized }
   }
+
+  return fetchGtfsRealtimeFeed({
+    city,
+    provider,
+    mode: 'bus',
+    bounds: getCityBounds(city),
+    signal: options.signal,
+    cityEpoch: options.cityEpoch,
+    getCurrentEpoch: options.getCurrentEpoch,
+    fetchImpl: options.fetchImpl,
+    nowMs: options.nowMs,
+  })
 }
 
-export function decodeVehiclePositions(bytes: Uint8Array): VehiclePositions {
-  const feed: VehiclePositions = { vehicles: [], timestamp: 0 }
-  for (const field of fields(bytes)) readFeedField(field, feed)
-  return feed
-}
-
-/** The same, for a feed of thousands of buses, without holding up the page. */
-export async function decodeVehiclePositionsInSlices(bytes: Uint8Array): Promise<VehiclePositions> {
-  const feed: VehiclePositions = { vehicles: [], timestamp: 0 }
-  await forEachInSlices(fields(bytes), (field) => readFeedField(field, feed))
-  return feed
-}
-
-export async function fetchVehicles(signal?: AbortSignal): Promise<VehiclePositions> {
-  const response = await fetch(FEED_URL, { cache: 'no-store', signal })
-  if (!response.ok) throw new Error(`Live feed returned ${response.status}`)
-  const result = await decodeVehiclePositionsInSlices(new Uint8Array(await response.arrayBuffer()))
-  if (!result.timestamp) throw new Error('Live feed did not include a timestamp')
-  return result
+/**
+ * Backward-compatible wrapper returning `{ vehicles, timestamp }` for existing consumers.
+ * Resolves the feed endpoint from the active city configuration (no hardcoded Bengaluru URL).
+ */
+export async function fetchVehicles(
+  signal?: AbortSignal,
+  options?: FetchVehiclesOptions,
+): Promise<{ vehicles: Vehicle[]; timestamp: number }> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveLiveBusProvider(city, options?.provider)
+  if (!provider) {
+    throw new Error(`Live bus tracking is unavailable for ${city.name}.`)
+  }
+  const result = await fetchNormalizedVehicles({ ...options, city, provider, signal })
+  return result.raw
 }

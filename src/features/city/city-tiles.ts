@@ -1,7 +1,10 @@
+import { getDatasetPath } from '../../cities/config-service.ts'
+import { getDefaultCity } from '../../cities/index.ts'
+import type { City, CityId } from '../../core/models/index.ts'
+
 /** Tiles written by scripts/build_city_tiles.py. */
 export const CITY_TILE_ZOOM = 16
 export const CITY_TILE_UNITS = 16384
-const CITY_URL = '/data/city'
 const HEADER_BYTES = 24
 /** How many tiles stay decoded; both rides together never look at more. */
 const MAX_TILES = 90
@@ -84,6 +87,13 @@ export function decodeCityTile(buffer: ArrayBuffer): CityTile {
 /** Draws a tile from another source where the city data has none; undefined means "ask again". */
 export type TileFallback = (x: number, y: number) => CityTile | undefined
 
+export type CityTileSourceOptions = {
+  cityId?: CityId
+  baseUrl?: string
+  available?: boolean
+  signal?: AbortSignal
+}
+
 export type CityTileSource = {
   /** False until it is known which tiles exist. */
   isReady: () => boolean
@@ -93,60 +103,100 @@ export type CityTileSource = {
   setFallback: (fallback: TileFallback | undefined) => void
   /** Called whenever something new has arrived; returns the way to stop it. */
   subscribe: (listener: () => void) => () => void
+  /** Aborts pending fetches and clears decoded tiles for this source. */
+  clear: () => void
 }
 
-export function createCityTileSource(load: typeof fetch): CityTileSource {
+export function createCityTileSource(
+  load: typeof fetch,
+  options?: CityTileSourceOptions,
+): CityTileSource {
+  const baseUrl =
+    options?.baseUrl ??
+    (options?.available !== false && !options?.cityId
+      ? getDatasetPath(getDefaultCity(), 'city3DTilesBase')
+      : undefined)
+  const enabled = options?.available !== false && Boolean(baseUrl)
   const tiles = new Map<string, CityTile | 'loading' | 'missing'>()
   const drawn = new Map<string, CityTile>()
   const listeners = new Set<() => void>()
-  let index: Set<string> | undefined
-  let indexRequested = false
+  const controllers = new Set<AbortController>()
+  let index: Set<string> | undefined = enabled ? undefined : new Set()
+  let indexRequested = !enabled
   let loading = 0
   let fallback: TileFallback | undefined
+  let clearedEpoch = 0
   const announce = () => listeners.forEach((listener) => listener())
 
+  const makeSignal = (): { controller: AbortController; signal: AbortSignal } => {
+    const controller = new AbortController()
+    controllers.add(controller)
+    const external = options?.signal
+    if (external) {
+      if (external.aborted) controller.abort()
+      else external.addEventListener('abort', () => controller.abort(), { once: true })
+    }
+    return { controller, signal: controller.signal }
+  }
+
   const requestIndex = () => {
-    if (indexRequested) return
+    if (indexRequested || !baseUrl) return
     indexRequested = true
-    load(`${CITY_URL}/index.json`)
+    const epoch = clearedEpoch
+    const { controller, signal } = makeSignal()
+    load(`${baseUrl}/index.json`, { signal })
       .then((response) => {
         if (!response.ok) throw new Error(`City index failed: ${response.status}`)
         return response.json() as Promise<{ tiles: string[] }>
       })
       .then(
-        ({ tiles: keys }) => (index = new Set(keys)),
+        ({ tiles: keys }) => {
+          if (epoch === clearedEpoch) index = new Set(keys)
+        },
         (error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          if (epoch !== clearedEpoch) return
           console.warn('The 3D city data could not be loaded:', error)
           index = new Set()
         },
       )
-      .finally(announce)
+      .finally(() => {
+        controllers.delete(controller)
+        if (epoch === clearedEpoch) announce()
+      })
   }
 
   const request = (key: string) => {
+    if (!baseUrl) return
     tiles.set(key, 'loading')
     loading++
-    load(`${CITY_URL}/${key}.bin`)
+    const epoch = clearedEpoch
+    const { controller, signal } = makeSignal()
+    load(`${baseUrl}/${key}.bin`, { signal })
       .then((response) => {
         if (!response.ok) throw new Error(`City tile ${key} failed: ${response.status}`)
         return response.arrayBuffer()
       })
       .then(
         (buffer) => {
-          tiles.set(key, decodeCityTile(buffer))
+          if (epoch === clearedEpoch) tiles.set(key, decodeCityTile(buffer))
         },
         (error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          if (epoch !== clearedEpoch) return
           console.warn(error)
           tiles.set(key, 'missing')
         },
       )
       .catch((error: unknown) => {
+        if (epoch !== clearedEpoch) return
         console.warn(`City tile ${key} is damaged:`, error)
         tiles.set(key, 'missing')
       })
       .finally(() => {
-        loading--
-        announce()
+        controllers.delete(controller)
+        loading = Math.max(0, loading - 1)
+        if (epoch === clearedEpoch) announce()
       })
   }
 
@@ -192,12 +242,62 @@ export function createCityTileSource(load: typeof fetch): CityTileSource {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    clear() {
+      clearedEpoch++
+      for (const controller of controllers) controller.abort()
+      controllers.clear()
+      tiles.clear()
+      drawn.clear()
+      loading = 0
+      index = enabled ? undefined : new Set()
+      indexRequested = !enabled
+    },
   }
 }
 
-let shared: CityTileSource | undefined
-/** One set of decoded tiles for the BMTC ride, the Metro ride and the map's camera. */
-export function sharedCityTiles(): CityTileSource {
-  shared ??= createCityTileSource((...request) => fetch(...request))
-  return shared
+const sharedByCity = new Map<CityId, CityTileSource>()
+
+function isCityObject(value: unknown): value is City {
+  return Boolean(value && typeof value === 'object' && 'id' in value && 'datasets' in value)
+}
+
+/** City-partitioned decoded tile source for rides and camera clearance. */
+export function sharedCityTiles(cityOrOptions?: City | CityTileSourceOptions): CityTileSource {
+  const options: CityTileSourceOptions = isCityObject(cityOrOptions)
+    ? {
+        cityId: cityOrOptions.id,
+        baseUrl: getDatasetPath(cityOrOptions, 'city3DTilesBase'),
+        available:
+          cityOrOptions.features.has3DCityTiles &&
+          cityOrOptions.availability.city3DTiles === 'ready',
+      }
+    : (cityOrOptions ??
+      (() => {
+        const defaultCity = getDefaultCity()
+        return {
+          cityId: defaultCity.id,
+          baseUrl: getDatasetPath(defaultCity, 'city3DTilesBase'),
+          available:
+            defaultCity.features.has3DCityTiles && defaultCity.availability.city3DTiles === 'ready',
+        }
+      })())
+
+  const cacheKey = options.cityId ?? options.baseUrl ?? 'unavailable'
+  let source = sharedByCity.get(cacheKey)
+  if (!source) {
+    source = createCityTileSource((...request) => fetch(...request), options)
+    sharedByCity.set(cacheKey, source)
+  }
+  return source
+}
+
+/** Clears cached 3D city tiles for one city or all cities. */
+export function clearCityTilesCache(cityId?: CityId): void {
+  if (cityId) {
+    sharedByCity.get(cityId)?.clear()
+    sharedByCity.delete(cityId)
+    return
+  }
+  for (const source of sharedByCity.values()) source.clear()
+  sharedByCity.clear()
 }

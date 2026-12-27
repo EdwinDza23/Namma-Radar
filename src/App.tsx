@@ -41,7 +41,11 @@ import { RidePanel, type RideCamera, type RideLightingMode, type WindowSide } fr
 import { closestPattern, computeBusTripProgress, nextStopAlongRoute } from './routeProgress'
 import { fetchVehicles } from './realtime'
 import type { Pattern, Route, Stop, Vehicle } from './types'
-import { serviceTypeFor, serviceTypes, type ServiceType } from './vehicleMarkers'
+import {
+  getServiceTypesForOperators,
+  serviceTypeFor,
+  type ServiceType,
+} from './vehicleMarkers'
 import { ago, formatIstDate, formatIstTime, istDayStart } from './core/time'
 import {
   isCityAndModeResponseCurrent,
@@ -489,6 +493,10 @@ function App() {
   const hasMetro = isModeEnabled('metro')
   const busStaticReady = city.availability.busStatic === 'ready'
   const cityPatternsBase = getDatasetUrl('busPatternsBase')
+  const cityServiceTypes = useMemo(
+    () => getServiceTypesForOperators(cityOperators),
+    [cityOperators],
+  )
   const initialMode = transitModeToShellMode(city.defaultMode)
   const [transportMode, setTransportMode] = useState<TransportMode>(initialMode)
   const eventStudio = useEventStudio()
@@ -661,7 +669,12 @@ function App() {
     const citySignal = getCityAbortSignal()
     const onCityAbort = () => controller.abort()
     citySignal.addEventListener('abort', onCityAbort, { once: true })
-    loadBusRoutes(controller.signal)
+    const loaderOpts = {
+      city,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    }
+    loadBusRoutes(controller.signal, loaderOpts)
       .then((routes) => {
         if (
           controller.signal.aborted ||
@@ -671,7 +684,7 @@ function App() {
           return undefined
         }
         setBusRoutes(routes)
-        return loadBusStops(routes, controller.signal)
+        return loadBusStops(routes, controller.signal, loaderOpts)
       })
       .then((stops) => {
         if (
@@ -695,7 +708,7 @@ function App() {
       citySignal.removeEventListener('abort', onCityAbort)
       controller.abort()
     }
-  }, [busStaticReady, cityEpoch, cityId, getCityAbortSignal])
+  }, [busStaticReady, city, cityEpoch, cityId, getCityAbortSignal])
 
   const refresh = useCallback(async () => {
     if (activeModeRef.current !== 'bmtc' || !canTrackLiveBus) return
@@ -708,7 +721,11 @@ function App() {
     setRefreshing(true)
     setFeedError('')
     try {
-      const result = await fetchVehicles(controller.signal)
+      const result = await fetchVehicles(controller.signal, {
+        city,
+        cityEpoch: requestCityEpoch,
+        getCurrentEpoch: () => cityEpochRef.current,
+      })
       if (
         !isCityAndModeResponseCurrent(
           requestCityId,
@@ -759,7 +776,7 @@ function App() {
         setRefreshing(false)
       }
     }
-  }, [canTrackLiveBus])
+  }, [canTrackLiveBus, city])
 
   useEffect(() => {
     if (transportMode !== 'bmtc' || !canTrackLiveBus) {
@@ -786,20 +803,36 @@ function App() {
     metroAbortRef.current?.abort()
     const controller = new AbortController()
     const epoch = modeEpochRef.current
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
+    const metroLoaderOpts = {
+      city,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    }
     metroAbortRef.current = controller
     setMetroLoading(true)
     setMetroError('')
 
     Promise.all([
-      loadMetroNetwork(controller.signal),
-      loadMetroShapes(controller.signal),
-      loadMetroPlannedNetwork(controller.signal),
-      loadMetroInfrastructure(controller.signal),
+      loadMetroNetwork(controller.signal, metroLoaderOpts),
+      loadMetroShapes(controller.signal, metroLoaderOpts),
+      loadMetroPlannedNetwork(controller.signal, metroLoaderOpts),
+      loadMetroInfrastructure(controller.signal, metroLoaderOpts),
     ])
       .then(([loadedNetwork, loadedShapes, loadedPlanned, loadedInfra]) => {
         if (
           controller.signal.aborted ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -812,7 +845,16 @@ function App() {
         if (error instanceof DOMException && error.name === 'AbortError') return
         if (
           controller.signal.aborted ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -826,19 +868,34 @@ function App() {
       })
 
     return () => controller.abort()
-  }, [hasMetro, metroNetwork, metroPlanned, metroRetryCount, metroShapes, transportMode])
+  }, [city, cityEpoch, hasMetro, metroNetwork, metroPlanned, metroRetryCount, metroShapes, transportMode])
 
   useEffect(() => {
     if (!hasMetro || transportMode !== 'metro' || metroSchedules) return
     const controller = new AbortController()
     const epoch = modeEpochRef.current
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
     setMetroSchedulesLoading(true)
     setMetroSchedulesError('')
-    loadMetroSchedules(controller.signal)
+    loadMetroSchedules(controller.signal, {
+      city,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    })
       .then((loaded) => {
         if (
           controller.signal.aborted ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -846,7 +903,18 @@ function App() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        if (!isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)) {
+        if (
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
+        ) {
           return
         }
         setMetroSchedulesError(
@@ -857,7 +925,7 @@ function App() {
         if (!controller.signal.aborted) setMetroSchedulesLoading(false)
       })
     return () => controller.abort()
-  }, [hasMetro, metroSchedules, metroSchedulesRetryCount, transportMode])
+  }, [city, cityEpoch, hasMetro, metroSchedules, metroSchedulesRetryCount, transportMode])
 
   useEffect(() => {
     if (!hasMetro || transportMode !== 'metro') {
@@ -909,7 +977,11 @@ function App() {
 
     setMetroFleetLoading(true)
     setMetroFleetError('')
-    loadMetroScheduleProvider(controller.signal)
+    loadMetroScheduleProvider(controller.signal, {
+      city,
+      cityEpoch: cityEpochRef.current,
+      getCurrentEpoch: () => cityEpochRef.current,
+    })
       .then((provider) => {
         if (
           disposed ||
@@ -1184,17 +1256,33 @@ function App() {
     }
     const controller = new AbortController()
     const epoch = modeEpochRef.current
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
+    const fareLoaderOpts = {
+      city,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    }
     setMetroFaresLoading(true)
     setMetroFaresError('')
     Promise.all([
-      loadMetroFareCatalog(controller.signal),
-      loadMetroGtfsFares(controller.signal),
-      loadMetroFareMetadata(controller.signal),
+      loadMetroFareCatalog(controller.signal, fareLoaderOpts),
+      loadMetroGtfsFares(controller.signal, fareLoaderOpts),
+      loadMetroFareMetadata(controller.signal, fareLoaderOpts),
     ])
       .then(([catalog, gtfs, metadata]) => {
         if (
           controller.signal.aborted ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -1205,7 +1293,18 @@ function App() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        if (!isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)) {
+        if (
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
+        ) {
           return
         }
         setMetroFaresError(error instanceof Error ? error.message : 'Could not load Metro fares')
@@ -1214,7 +1313,7 @@ function App() {
         if (!controller.signal.aborted) setMetroFaresLoading(false)
       })
     return () => controller.abort()
-  }, [metroFareCatalog, metroFaresRetryCount, metroGtfsFares, transportMode])
+  }, [city, cityEpoch, hasMetro, metroFareCatalog, metroFaresRetryCount, metroGtfsFares, transportMode])
 
   useEffect(() => {
     document.title =
@@ -1289,9 +1388,11 @@ function App() {
       activeServices.length === 0
         ? mapVehicles
         : mapVehicles.filter((vehicle) =>
-            activeServices.includes(serviceTypeFor(vehicle, routeMap.get(vehicle.routeId))),
+            activeServices.includes(
+              serviceTypeFor(vehicle, routeMap.get(vehicle.routeId), cityOperators),
+            ),
           ),
-    [activeServices, mapVehicles, routeMap],
+    [activeServices, cityOperators, mapVehicles, routeMap],
   )
   const visibleMapVehicles = useMemo(() => {
     if (!mapBounds) return mapVehicles
@@ -1308,9 +1409,11 @@ function App() {
       activeServices.length === 0
         ? visibleMapVehicles
         : visibleMapVehicles.filter((vehicle) =>
-            activeServices.includes(serviceTypeFor(vehicle, routeMap.get(vehicle.routeId))),
+            activeServices.includes(
+              serviceTypeFor(vehicle, routeMap.get(vehicle.routeId), cityOperators),
+            ),
           ),
-    [activeServices, routeMap, visibleMapVehicles],
+    [activeServices, cityOperators, routeMap, visibleMapVehicles],
   )
   const trackedMapVehicleId = rideVehicleId || followVehicleId || selectedVehicleId
   const vehiclesForMap = useMemo(() => {
@@ -1393,7 +1496,11 @@ function App() {
   useEffect(() => {
     if (!loadingShapes) return
     let active = true
-    loadRouteShapes().then(
+    loadRouteShapes({
+      city,
+      cityEpoch: cityEpochRef.current,
+      getCurrentEpoch: () => cityEpochRef.current,
+    }).then(
       (data) => active && setShapeMap(data),
       (error: unknown) =>
         active &&
@@ -2179,7 +2286,11 @@ function App() {
       setJourneyResults(trips)
       setSelectedJourneyKey(trips[0] ? trips[0].map(({ pattern }) => pattern.id).join('+') : '')
       if (trips.length > 0 && !shapeMap && !shapeError) {
-        void loadRouteShapes().then(
+        void loadRouteShapes({
+          city,
+          cityEpoch: cityEpochRef.current,
+          getCurrentEpoch: () => cityEpochRef.current,
+        }).then(
           (data) => setShapeMap(data),
           () => undefined,
         )
@@ -2744,7 +2855,7 @@ function App() {
             onRetryLoad={() => setMetroRetryCount((count) => count + 1)}
             onRetrySchedules={() => setMetroSchedulesRetryCount((count) => count + 1)}
             onRetryFares={() => {
-              clearMetroFareCache()
+              clearMetroFareCache(cityId)
               setMetroFaresRetryCount((count) => count + 1)
             }}
             fleetSnapshot={metroFleetSnapshot}
@@ -3018,14 +3129,18 @@ function App() {
                       </div>
                       <div>
                         <strong>
-                          {routeVehicles.length
-                            ? liveBusLabel(routeVehicles.length)
-                            : 'No live bus found'}
+                          {!canTrackLiveBus
+                            ? 'Live GPS unavailable'
+                            : routeVehicles.length
+                              ? liveBusLabel(routeVehicles.length)
+                              : 'No live bus found'}
                         </strong>
                         <small>
-                          {routeVehicles.length
-                            ? 'Positions refreshed from the feed'
-                            : 'This route may not have a current vehicle report'}
+                          {!canTrackLiveBus
+                            ? `No authorized live GPS feed is connected for ${city.name}. Showing static route stops only.`
+                            : routeVehicles.length
+                              ? 'Positions refreshed from the feed'
+                              : 'This route may not have a current vehicle report'}
                         </small>
                       </div>
                     </div>
@@ -3033,7 +3148,11 @@ function App() {
                       <>
                         <div className="stops-heading">
                           <span>Stops on this direction</span>
-                          <small>Tap a stop to see nearby buses</small>
+                          <small>
+                            {canTrackLiveBus
+                              ? 'Tap a stop to see nearby buses'
+                              : 'Tap a stop to see routes serving it'}
+                          </small>
                         </div>
                         <ol className="stop-timeline">
                           {selectedPattern.stopIds.map((stopId, index) => {
@@ -3378,7 +3497,11 @@ function App() {
                                 setSelectedJourneyKey(key)
                                 // Ensure road shapes are loaded so the preview draws exact geometry
                                 if (!shapeMap && !shapeError) {
-                                  void loadRouteShapes().then(
+                                  void loadRouteShapes({
+                                    city,
+                                    cityEpoch: cityEpochRef.current,
+                                    getCurrentEpoch: () => cityEpochRef.current,
+                                  }).then(
                                     (data) => setShapeMap(data),
                                     () => undefined,
                                   )
@@ -3830,9 +3953,10 @@ function App() {
                 spacing={1}
                 aria-label="Bus service types"
               >
-                {serviceTypes.map(({ id, label }) => {
+                {cityServiceTypes.map(({ id, label }) => {
                   const count = visibleMapVehicles.filter(
-                    (vehicle) => serviceTypeFor(vehicle, routeMap.get(vehicle.routeId)) === id,
+                    (vehicle) =>
+                      serviceTypeFor(vehicle, routeMap.get(vehicle.routeId), cityOperators) === id,
                   ).length
                   return (
                     <ToggleGroupItem

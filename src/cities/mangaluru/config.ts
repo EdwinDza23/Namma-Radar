@@ -18,7 +18,7 @@ export const MANGALURU_CITY: City = {
     cityTag: 'MANGALURU',
     tagline: 'Your City. Your Movement.',
     description:
-      'Mangaluru city bus explorer — static-only foundation. Live GPS tracking is unavailable until authorized feeds are connected.',
+      'Mangaluru city bus explorer — 177 static community-mapped routes and 148 OpenStreetMap stops. Live GPS tracking is unavailable until authorized feeds are connected.',
     primaryColor: '#0f766e',
   },
   map: {
@@ -42,7 +42,7 @@ export const MANGALURU_CITY: City = {
     busPatternsBase: '/data/cities/mangaluru/bus/patterns',
   },
   availability: {
-    busStatic: 'pending',
+    busStatic: 'ready',
     busRealtime: 'unavailable',
     metroStatic: 'unavailable',
     city3DTiles: 'unavailable',
@@ -60,9 +60,13 @@ export const MANGALURU_CITY: City = {
     hasWeatherAtmosphere: true,
     hasSessionReplay: false,
   },
-  attribution: ['Static bus GTFS pending validation (no authorized live GPS feed available)'],
+  attribution: [
+    'Routes: mrkushalsm/Mangalore-Bus-Routes (MIT License)',
+    'Stops: © OpenStreetMap contributors (ODbL 1.0)',
+    'No authorized live GPS feed available',
+  ],
   statusNote:
-    'Static-only preview. Live bus tracking is unavailable for Mangaluru until an authorized GPS feed is connected, and static GTFS route data is pending verification.',
+    'Static-only preview (177 routes, 148 verified OSM stops; no timetables or road shapes). Live bus tracking is unavailable for Mangaluru until an authorized GPS feed is connected.',
 }
 
 export const MANGALURU_BUNDLE: CityConfigBundle = {

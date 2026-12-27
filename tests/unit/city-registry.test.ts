@@ -101,18 +101,19 @@ describe('City registry and configuration service', () => {
     assert.equal(mangaluru.features.hasMetro, false)
     assert.equal(mangaluru.features.hasLiveBusTracking, false)
     assert.equal(mangaluru.features.has3DCityTiles, false)
-    assert.equal(mangaluru.availability.busStatic, 'pending')
+    assert.equal(mangaluru.availability.busStatic, 'ready')
     assert.equal(mangaluru.availability.busRealtime, 'unavailable')
     assert.equal(canTrackLiveBuses(mangaluru), false)
     assert.deepEqual(getLiveBusProviders('mangaluru'), [])
 
-    // Pending static dataset must not return an unverified path.
-    assert.equal(getDatasetPath(mangaluru, 'busRoutes'), undefined)
+    // Verified static bus paths are enabled; metro and 3D tiles remain unavailable.
+    assert.equal(getDatasetPath(mangaluru, 'busRoutes'), '/data/cities/mangaluru/bus/routes.json')
+    assert.equal(getDatasetPath(mangaluru, 'busStops'), '/data/cities/mangaluru/bus/stops.json')
     assert.equal(getDatasetPath(mangaluru, 'metroNetwork'), undefined)
     assert.equal(getDatasetPath(mangaluru, 'city3DTilesBase'), undefined)
 
     const busStatus = getDatasetAvailabilityStatus(mangaluru, 'bus')
-    assert.equal(busStatus.staticAvailable, false)
+    assert.equal(busStatus.staticAvailable, true)
     assert.equal(busStatus.liveAvailable, false)
     assert.equal(getDatasetAvailabilityStatus(mangaluru, 'metro').staticAvailable, false)
 
@@ -123,6 +124,8 @@ describe('City registry and configuration service', () => {
     )
     assert.equal(getCityOperators('mangaluru', { verifiedOnly: true }).length, 0)
     assert.equal(getCityProviders('mangaluru', { liveOnly: true }).length, 0)
+    const staticProvider = getCityProviders('mangaluru', { enabledOnly: true })[0]
+    assert.equal(staticProvider?.license, 'MIT + ODbL 1.0')
   })
 
   it('rejects invalid registry configurations such as live tracking without a provider', () => {

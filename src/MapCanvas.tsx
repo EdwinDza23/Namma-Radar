@@ -37,6 +37,7 @@ import {
   getWeatherAtmosphere,
   type WeatherCondition,
 } from './core/weather'
+import { getCityMetroLineColors, getCityOperators } from './cities/config-service.ts'
 import { getDefaultCity, type City } from './cities/index.ts'
 import {
   CITY_ATTRIBUTION,
@@ -83,7 +84,7 @@ import { createBusRoads } from './features/bmtc/bus-roads'
 import type { BusRoad } from './features/bmtc/bus-road-scene'
 import { sharedCityStreets } from './features/city/city-streets'
 import { followLiveBuses, nearestBuses } from './features/bmtc/nearby-buses'
-import type { LiveBus } from './features/bmtc/bus-fleet3d'
+import type { LiveBus } from './features/transit/bus-fleet3d'
 import { fetchVehicles } from './realtime'
 import { spreadFirstDraws } from './map-first-draws'
 import { yieldToMain } from './core/main-thread'
@@ -573,16 +574,6 @@ function metroCameraCar<T>(camera: RideCamera | undefined, cars: readonly T[]): 
   return camera === 'window' ? cars[2] : undefined
 }
 
-function distanceMeters(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180
-  const dLat = radians(b.lat - a.lat)
-  const dLon = radians(b.lon - a.lon)
-  const q =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2
-  return 6_371_000 * 2 * Math.atan2(Math.sqrt(q), Math.sqrt(1 - q))
-}
-
 type BusLook = Omit<LiveBus, 'lat' | 'lon' | 'bearing' | 'speedMps'>
 
 /** Where the 3D rides draw these live buses now: in the kerb lane of the road they are on. */
@@ -786,6 +777,15 @@ export function MapCanvas({
   activeEvent,
 }: Props) {
   const activeCity = city ?? getDefaultCity()
+  const activeBusOperators = useMemo(
+    () => getCityOperators(activeCity.id, { mode: 'bus' }),
+    [activeCity.id],
+  )
+  const activePrimaryBusLabel = activeBusOperators[0]?.shortName ?? 'Bus'
+  const activeMetroLineColors = useMemo(
+    () => getCityMetroLineColors(activeCity.id),
+    [activeCity.id],
+  )
   const activeCityCenter: [number, number] = [
     activeCity.map.center.lon,
     activeCity.map.center.lat,
@@ -928,7 +928,7 @@ export function MapCanvas({
   const lastFocusedMetroTrainRef = useRef('')
   const lastHandledCameraResetRef = useRef(0)
   const routesById = useMemo(() => new Map(routes.map((route) => [route.id, route])), [routes])
-  const busRoads = useMemo(() => createBusRoads(routes), [routes])
+  const busRoads = useMemo(() => createBusRoads(routes, { city: activeCity }), [activeCity, routes])
   const busRoadsRef = useRef(busRoads)
   const describeBusRef = useRef<(vehicle: Vehicle) => BusLook>((vehicle) => ({ id: vehicle.id }))
   busRoadsRef.current = busRoads
@@ -972,7 +972,7 @@ export function MapCanvas({
     const trip = busRoadsRef.current.tripOf(vehicle)
     return {
       id: vehicle.id,
-      service: serviceTypeFor(vehicle, route),
+      service: serviceTypeFor(vehicle, route, activeBusOperators),
       routeNumber: route?.number,
       destination:
         typeof trip === 'object' ? trip.pattern.headsign : route?.name.split('⇔').at(-1)?.trim(),
@@ -1917,7 +1917,7 @@ export function MapCanvas({
                   }).map(describeBusRef.current)
                 }
                 return {
-                  ...sharedCityStreets().inLane(pose.id, pose, now),
+                  ...sharedCityStreets(activeCity).inLane(pose.id, pose, now),
                   ...(tracked && describeBusRef.current(tracked.vehicle)),
                   camera: currentRide.camera,
                   lighting: currentRide.lighting,
@@ -1931,6 +1931,10 @@ export function MapCanvas({
               },
               () => !cancelled && setRideLayerState('error'),
               SATELLITE_TILES,
+              {
+                defaultLabel: activePrimaryBusLabel,
+                defaultDestination: activeCity.name,
+              },
             ),
           )
           setRideLayerState((state) => (state === 'error' ? state : 'ready'))
@@ -2016,7 +2020,9 @@ export function MapCanvas({
     }
 
     const liveBuses = followLiveBuses({
-      load: fetchVehicles,
+      load: activeCity.features.hasLiveBusTracking
+        ? (signal) => fetchVehicles(signal, { city: activeCity })
+        : async () => ({ vehicles: [], timestamp: 0 }),
       roads: () => busRoadsRef.current,
     })
     let nearbyBuses: BusLook[] = []
@@ -2066,6 +2072,9 @@ export function MapCanvas({
               map,
               isDark: mapTheme === 'dark',
               imagery: SATELLITE_TILES,
+              lineColors: activeMetroLineColors,
+              defaultBusLabel: activePrimaryBusLabel,
+              defaultBusDestination: activeCity.name,
               getRideState: () => {
                 const currentRide = metroRideRef.current
                 if (!currentRide) return undefined
@@ -2613,7 +2622,7 @@ export function MapCanvas({
           }
         } else if (
           camera &&
-          distanceMeters(point, {
+          geoDistanceMeters(point, {
             lat: smoothedCameraRef.current.center[1],
             lon: smoothedCameraRef.current.center[0],
           }) > 500
@@ -3107,7 +3116,7 @@ export function MapCanvas({
         vehicleId: vehicle.id,
         routeNumber: route?.number ?? '',
         bearing: bearing ?? 0,
-        marker: vehicleMarker(vehicle, route),
+        marker: vehicleMarker(vehicle, route, activeBusOperators),
       }
     }
     const update = () => {

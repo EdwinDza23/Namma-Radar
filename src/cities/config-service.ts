@@ -191,6 +191,10 @@ export function getDatasetAvailabilityStatus(
   }
 }
 
+export function getCityMetroLineColors(cityId: CityId): Readonly<Record<string, string>> {
+  return getCityBundle(cityId)?.metroLineColors ?? {}
+}
+
 export function getCityStorageKey(cityId: CityId, suffix: string, version = 1): string {
   return `namma-radar:v${version}:${cityId}:${suffix}`
 }

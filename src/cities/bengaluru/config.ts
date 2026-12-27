@@ -1,4 +1,5 @@
 import type { City, CityConfigBundle } from '../types.ts'
+import { BENGALURU_METRO_LINE_COLORS } from './metro-line-colors.ts'
 import { BENGALURU_OPERATORS } from './operators.ts'
 import { BENGALURU_PROVIDERS } from './providers.ts'
 
@@ -81,4 +82,5 @@ export const BENGALURU_BUNDLE: CityConfigBundle = {
   city: BENGALURU_CITY,
   operators: BENGALURU_OPERATORS,
   providers: BENGALURU_PROVIDERS,
+  metroLineColors: BENGALURU_METRO_LINE_COLORS,
 }

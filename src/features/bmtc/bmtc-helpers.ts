@@ -1,4 +1,11 @@
+import { getCityOperators } from '../../cities/config-service.ts'
+import { getDefaultCity } from '../../cities/index.ts'
+import { distanceMeters } from '../../core/geo.ts'
+import type { StopNameNormalizationRule } from '../../core/models/index.ts'
+import { collectStopNameRules, normalizeStopName } from '../../core/transit/index.ts'
 import type { Pattern, Route, Stop, Vehicle } from '../../types.ts'
+
+export { distanceMeters }
 
 export type VehicleSnapshot = { timestamp: number; vehicles: Vehicle[] }
 export type JourneyWalk = {
@@ -52,16 +59,6 @@ export function vehiclesAtTime(snapshots: VehicleSnapshot[], timestamp: number):
   })
 }
 
-export function distanceMeters(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180
-  const dLat = radians(bLat - aLat)
-  const dLon = radians(bLon - aLon)
-  const q =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLon / 2) ** 2
-  return 6_371_000 * 2 * Math.atan2(Math.sqrt(q), Math.sqrt(1 - q))
-}
-
 export function routeDirection(pattern: Pattern, stops: Map<string, Stop>): string {
   const first = stops.get(pattern.stopIds[0] ?? '')?.name
   const last = stops.get(pattern.stopIds.at(-1) ?? '')?.name
@@ -107,16 +104,28 @@ export function filterBmtcStops<T extends Stop>(stops: T[], query: string, limit
 /** Furthest a bus stop may be from the next one with the same name and still be the same place. */
 const SAME_PLACE_RADIUS_METERS = 600
 
-/** The feed prefixes some records with "CS-" and suffixes bays with "- Platform 3". */
-function placeDisplayName(name: string): string {
-  return name
-    .replace(/^CS\s*-\s*/i, '')
-    .replace(/\s*-\s*Platform\s+.+$/i, '')
-    .trim()
+function defaultStopNameRules(): readonly StopNameNormalizationRule[] {
+  return collectStopNameRules(getCityOperators(getDefaultCity().id, { mode: 'bus' }), 'bus')
 }
 
-function stopPlaceName(stop: Stop): string {
-  return searchKey(placeDisplayName(stop.name))
+/**
+ * Normalizes a stop display name using operator-configured `stopNameRules`.
+ * Defaults to the default city's bus operator rules for backward compatibility; pass `[]` to
+ * disable BMTC-specific cleanup for other cities/operators.
+ */
+function placeDisplayName(
+  name: string,
+  stopNameRules?: readonly StopNameNormalizationRule[],
+): string {
+  const rules = stopNameRules ?? defaultStopNameRules()
+  return normalizeStopName(name, rules)
+}
+
+function stopPlaceName(
+  stop: Stop,
+  stopNameRules?: readonly StopNameNormalizationRule[],
+): string {
+  return searchKey(placeDisplayName(stop.name, stopNameRules))
 }
 
 /** One bus stop as a passenger knows it: both sides of the road and every bay together. */
@@ -126,8 +135,16 @@ export type StopPlace = Stop & {
   near?: string
 }
 
+export type StopPlaceOptions = {
+  stopNameRules?: readonly StopNameNormalizationRule[]
+}
+
 /** One place from the stops that belong to it, in feed order. */
-export function makeStopPlace(members: Stop[], near?: string): StopPlace {
+export function makeStopPlace(
+  members: Stop[],
+  near?: string,
+  options?: StopPlaceOptions,
+): StopPlace {
   const main = members.reduce((best, stop) =>
     stop.routes.length > best.routes.length ? stop : best,
   )
@@ -136,7 +153,7 @@ export function makeStopPlace(members: Stop[], near?: string): StopPlace {
   const located = served.length ? served : members
   const place: StopPlace = {
     id: main.id,
-    name: placeDisplayName(main.name) || main.name,
+    name: placeDisplayName(main.name, options?.stopNameRules) || main.name,
     lat: located.reduce((sum, stop) => sum + stop.lat, 0) / located.length,
     lon: located.reduce((sum, stop) => sum + stop.lon, 0) / located.length,
     routes:
@@ -154,14 +171,17 @@ export function makeStopPlace(members: Stop[], near?: string): StopPlace {
  *
  * Too slow for page load: `scripts/pack_bmtc_network.ts` runs it once and the app reads the result.
  */
-export function buildStopPlaces(stops: Stop[]): {
+export function buildStopPlaces(
+  stops: Stop[],
+  options?: StopPlaceOptions,
+): {
   places: StopPlace[]
   /** Every original stop id, mapped to the place it belongs to. */
   placeByStopId: Map<string, StopPlace>
 } {
   const groupsByName = new Map<string, Stop[][]>()
   for (const stop of stops) {
-    const name = stopPlaceName(stop)
+    const name = stopPlaceName(stop, options?.stopNameRules)
     const groups = groupsByName.get(name) ?? []
     const isNear = (group: Stop[]) =>
       group.some(
@@ -178,7 +198,7 @@ export function buildStopPlaces(stops: Stop[]): {
   const namesakes: StopPlace[] = []
   for (const groups of groupsByName.values()) {
     for (const members of groups) {
-      const place = makeStopPlace(members)
+      const place = makeStopPlace(members, undefined, options)
       places.push(place)
       for (const stop of members) placeByStopId.set(stop.id, place)
       if (groups.length > 1) namesakes.push(place)
@@ -344,12 +364,13 @@ export function matchOneChangeBmtcJourneys(
   stopMap: Map<string, Stop>,
   liveRouteIds: ReadonlySet<string> = new Set(),
   limit = 6,
+  options?: StopPlaceOptions,
 ): [JourneyOption, JourneyOption][] {
   type Arrival = { cost: number; walked: number; stop: Stop; leg: JourneyOption }
   const placeNames = new Map<string, string>()
   const placeNameOf = (stop: Stop) => {
     let name = placeNames.get(stop.id)
-    if (name === undefined) placeNames.set(stop.id, (name = stopPlaceName(stop)))
+    if (name === undefined) placeNames.set(stop.id, (name = stopPlaceName(stop, options?.stopNameRules)))
     return name
   }
 

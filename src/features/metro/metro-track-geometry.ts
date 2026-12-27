@@ -145,7 +145,7 @@ function getMetersPerDegree(refLat: number): { mLon: number; mLat: number } {
 
 export function geoToLocalPoints(
   coords: readonly [number, number][],
-  refCoord: readonly [number, number] = coords[0] ?? [77.5946, 12.9716],
+  refCoord: readonly [number, number] = coords[0] ?? [0, 0],
 ): LocalTrackPoint[] {
   const { mLon, mLat } = getMetersPerDegree(refCoord[1])
   return coords.map(([lon, lat]) => ({

@@ -14,7 +14,7 @@ export const MANGALURU_OPERATORS: readonly TransitOperator[] = [
     isVerifiedAgency: false,
     dataVerified: false,
     notes:
-      'Grouped community/private city bus operators in Mangaluru. Enabled only once verified static GTFS data is bundled.',
+      'Grouped private city bus operators in Mangaluru. Backed by community MIT route lists paired with ODbL 1.0 OpenStreetMap stops; operator-level permit verification pending.',
     serviceClasses: [
       {
         id: 'city-private',
