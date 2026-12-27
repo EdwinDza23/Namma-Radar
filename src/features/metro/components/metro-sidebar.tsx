@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { ArrowUpRight, LocateFixed, MapPin, RefreshCw, Search, TrainFront, X } from 'lucide-react'
-import { distanceMeters } from '../../bmtc/bmtc-helpers'
+import { distanceMeters } from '../../../core/geo.ts'
 import {
   getDuplicateStationNameIds,
   getInterchangeMetroStations,

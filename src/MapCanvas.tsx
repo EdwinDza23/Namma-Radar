@@ -33,10 +33,11 @@ import {
 import type { TransportMode } from './core/transport-mode'
 import { decodePolyline } from './core/polyline'
 import {
-  fetchBengaluruWeather,
+  fetchCityWeather,
   getWeatherAtmosphere,
   type WeatherCondition,
 } from './core/weather'
+import { getDefaultCity, type City } from './cities/index.ts'
 import {
   CITY_ATTRIBUTION,
   SATELLITE_ATTRIBUTION,
@@ -158,6 +159,7 @@ type MetroMapProps = {
 }
 
 type Props = {
+  city?: City
   mode?: TransportMode
   routes: Route[]
   stops: Stop[]
@@ -750,6 +752,7 @@ function pointCollection<T extends { id: string; lat: number; lon: number }>(
 }
 
 export function MapCanvas({
+  city,
   mode = 'bmtc',
   routes,
   stops,
@@ -782,6 +785,12 @@ export function MapCanvas({
   christmasMode = false,
   activeEvent,
 }: Props) {
+  const activeCity = city ?? getDefaultCity()
+  const activeCityCenter: [number, number] = [
+    activeCity.map.center.lon,
+    activeCity.map.center.lat,
+  ]
+  const previousCityIdRef = useRef(activeCity.id)
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapInstance | null>(null)
   const viewRef = useRef<
@@ -1008,11 +1017,11 @@ export function MapCanvas({
           mapTheme === 'dark'
             ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
             : 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
-        center: viewRef.current?.center ?? [77.5946, 12.9716],
-        zoom: viewRef.current?.zoom ?? 11,
+        center: viewRef.current?.center ?? activeCityCenter,
+        zoom: viewRef.current?.zoom ?? activeCity.map.defaultZoom,
         bearing: viewRef.current?.bearing ?? 0,
         pitch: viewRef.current?.pitch ?? 0,
-        minZoom: MIN_ZOOM,
+        minZoom: Math.min(MIN_ZOOM, activeCity.map.minZoom),
         maxZoom: 18,
         attributionControl: false,
         cooperativeGestures: false,
@@ -1397,14 +1406,43 @@ export function MapCanvas({
     if (now - lastWeatherFetchRef.current < 10 * 60 * 1000) return
     lastWeatherFetchRef.current = now
     const controller = new AbortController()
-    void fetchBengaluruWeather(controller.signal).then((result) => {
+    void fetchCityWeather(
+      activeCity.map.center.lat,
+      activeCity.map.center.lon,
+      activeCity.timezone,
+      controller.signal,
+    ).then((result) => {
       if (!result || controller.signal.aborted) return
       weatherRef.current = result.condition
       setWeatherCondition(result.condition)
       mapRef.current?.triggerRepaint()
     })
     return () => controller.abort()
-  }, [isRiding])
+  }, [activeCity.map.center.lat, activeCity.map.center.lon, activeCity.timezone, isRiding])
+
+  // Fly smoothly to the newly selected city's viewport and invalidate city-specific weather cache.
+  useEffect(() => {
+    if (previousCityIdRef.current === activeCity.id) return
+    previousCityIdRef.current = activeCity.id
+    lastWeatherFetchRef.current = 0
+    returnView.current = undefined
+    viewRef.current = {
+      center: [activeCity.map.center.lon, activeCity.map.center.lat],
+      zoom: activeCity.map.defaultZoom,
+      bearing: 0,
+      pitch: 0,
+    }
+    const map = mapRef.current
+    if (!map) return
+    map.stop()
+    map.flyTo({
+      center: [activeCity.map.center.lon, activeCity.map.center.lat],
+      zoom: activeCity.map.defaultZoom,
+      bearing: 0,
+      pitch: 0,
+      duration: 900,
+    })
+  }, [activeCity.id, activeCity.map.center.lat, activeCity.map.center.lon, activeCity.map.defaultZoom])
 
   useEffect(() => {
     const map = mapRef.current
@@ -3334,8 +3372,10 @@ export function MapCanvas({
       className={`map-canvas${isRiding ? ' is-riding' : ''}`}
       aria-label={
         mode === 'metro'
-          ? 'Interactive map of Bengaluru Namma Metro lines and stations'
-          : 'Interactive map of live buses in Bengaluru'
+          ? `Interactive map of ${activeCity.name} Metro lines and stations`
+          : activeCity.features.hasLiveBusTracking
+            ? `Interactive map of live buses in ${activeCity.name}`
+            : `Interactive map of ${activeCity.name} transit network`
       }
     >
       <div className="map-host" ref={container} />
@@ -3596,7 +3636,13 @@ export function MapCanvas({
                   })
                   return
                 }
-                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, pitch: 0, duration: 500 })
+                map.easeTo({
+                  center: [activeCity.map.center.lon, activeCity.map.center.lat],
+                  zoom: activeCity.map.defaultZoom,
+                  bearing: 0,
+                  pitch: 0,
+                  duration: 500,
+                })
                 return
               }
               const bounds = new maplibregl.LngLatBounds()
@@ -3608,7 +3654,13 @@ export function MapCanvas({
                   duration: 500,
                 })
               } else {
-                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, pitch: 0, duration: 500 })
+                map.easeTo({
+                  center: [activeCity.map.center.lon, activeCity.map.center.lat],
+                  zoom: activeCity.map.defaultZoom,
+                  bearing: 0,
+                  pitch: 0,
+                  duration: 500,
+                })
               }
             }}
             aria-label={mode === 'metro' ? 'Show Metro network' : 'Show all buses'}

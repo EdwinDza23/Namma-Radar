@@ -44,11 +44,14 @@ import type { Pattern, Route, Stop, Vehicle } from './types'
 import { serviceTypeFor, serviceTypes, type ServiceType } from './vehicleMarkers'
 import { ago, formatIstDate, formatIstTime, istDayStart } from './core/time'
 import {
-  DEFAULT_TRANSPORT_MODE,
+  isCityAndModeResponseCurrent,
   isModeResponseCurrent,
   isTransportMode,
+  transitModeToShellMode,
   type TransportMode,
 } from './core/transport-mode'
+import { useCity } from './app/CityProvider.tsx'
+import { CitySwitcher } from './app/CitySwitcher.tsx'
 import {
   commonBmtcRouteIds,
   computeJourneyMetrics,
@@ -470,7 +473,24 @@ function StopPicker({
 }
 
 function App() {
-  const [transportMode, setTransportMode] = useState<TransportMode>(DEFAULT_TRANSPORT_MODE)
+  const {
+    city,
+    cityId,
+    cityEpoch,
+    isFallbackCity,
+    invalidRequestedCity,
+    dismissFallbackNotice,
+    operators: cityOperators,
+    canTrackLiveBus,
+    isModeEnabled,
+    getDatasetUrl,
+    getCityAbortSignal,
+  } = useCity()
+  const hasMetro = isModeEnabled('metro')
+  const busStaticReady = city.availability.busStatic === 'ready'
+  const cityPatternsBase = getDatasetUrl('busPatternsBase')
+  const initialMode = transitModeToShellMode(city.defaultMode)
+  const [transportMode, setTransportMode] = useState<TransportMode>(initialMode)
   const eventStudio = useEventStudio()
   const christmasMode = eventStudio.christmasMode
   const [eventsAdminOpen, setEventsAdminOpen] = useState<boolean>(() => {
@@ -496,8 +516,13 @@ function App() {
     }
   }, [])
   const themeControlsRef = useRef<HTMLDivElement>(null)
-  const activeModeRef = useRef<TransportMode>(DEFAULT_TRANSPORT_MODE)
+  const activeModeRef = useRef<TransportMode>(initialMode)
   const modeEpochRef = useRef(0)
+  const activeCityIdRef = useRef(cityId)
+  const cityEpochRef = useRef(cityEpoch)
+  activeCityIdRef.current = cityId
+  cityEpochRef.current = cityEpoch
+  const previousCityEpochRef = useRef(cityEpoch)
   const bmtcAsyncAbortRef = useRef<AbortController | undefined>(undefined)
   const metroAbortRef = useRef<AbortController | undefined>(undefined)
   const [metroNetwork, setMetroNetwork] = useState<MetroNetworkSnapshot>()
@@ -567,7 +592,7 @@ function App() {
   const [feedTimestamp, setFeedTimestamp] = useState(0)
   const [feedError, setFeedError] = useState('')
   // The first refresh starts on mount; beginning with false would render the whole page twice
-  const [refreshing, setRefreshing] = useState(DEFAULT_TRANSPORT_MODE === 'bmtc')
+  const [refreshing, setRefreshing] = useState(canTrackLiveBus && initialMode === 'bmtc')
   const requestRef = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [searchMode, setSearchMode] = useState<'routes' | 'stops'>('routes')
@@ -624,31 +649,80 @@ function App() {
   const [journeyError, setJourneyError] = useState('')
 
   useEffect(() => {
+    if (!busStaticReady) {
+      setBusRoutes(undefined)
+      setBusStops(undefined)
+      setNetworkError('')
+      return
+    }
     const controller = new AbortController()
+    const requestCityId = cityId
+    const requestCityEpoch = cityEpoch
+    const citySignal = getCityAbortSignal()
+    const onCityAbort = () => controller.abort()
+    citySignal.addEventListener('abort', onCityAbort, { once: true })
     loadBusRoutes(controller.signal)
       .then((routes) => {
+        if (
+          controller.signal.aborted ||
+          activeCityIdRef.current !== requestCityId ||
+          cityEpochRef.current !== requestCityEpoch
+        ) {
+          return undefined
+        }
         setBusRoutes(routes)
         return loadBusStops(routes, controller.signal)
       })
-      .then(setBusStops)
+      .then((stops) => {
+        if (
+          !stops ||
+          controller.signal.aborted ||
+          activeCityIdRef.current !== requestCityId ||
+          cityEpochRef.current !== requestCityEpoch
+        ) {
+          return
+        }
+        setBusStops(stops)
+      })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        setNetworkError(error instanceof Error ? error.message : 'Could not load the BMTC network')
+        if (activeCityIdRef.current !== requestCityId || cityEpochRef.current !== requestCityEpoch) {
+          return
+        }
+        setNetworkError(error instanceof Error ? error.message : 'Could not load the bus network')
       })
-    return () => controller.abort()
-  }, [])
+    return () => {
+      citySignal.removeEventListener('abort', onCityAbort)
+      controller.abort()
+    }
+  }, [busStaticReady, cityEpoch, cityId, getCityAbortSignal])
 
   const refresh = useCallback(async () => {
-    if (activeModeRef.current !== 'bmtc') return
+    if (activeModeRef.current !== 'bmtc' || !canTrackLiveBus) return
     requestRef.current?.abort()
     const controller = new AbortController()
     const epoch = modeEpochRef.current
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
     requestRef.current = controller
     setRefreshing(true)
     setFeedError('')
     try {
       const result = await fetchVehicles(controller.signal)
-      if (!isModeResponseCurrent('bmtc', epoch, activeModeRef.current, modeEpochRef.current)) return
+      if (
+        !isCityAndModeResponseCurrent(
+          requestCityId,
+          requestCityEpoch,
+          'bmtc',
+          epoch,
+          activeCityIdRef.current,
+          cityEpochRef.current,
+          activeModeRef.current,
+          modeEpochRef.current,
+        )
+      ) {
+        return
+      }
       const now = Date.now() / 1000
       const currentVehicles = result.vehicles.filter(
         (vehicle) => now - vehicle.timestamp <= 240 && vehicle.timestamp <= now + 60,
@@ -664,7 +738,20 @@ function App() {
       setFeedTimestamp(result.timestamp)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
-      if (!isModeResponseCurrent('bmtc', epoch, activeModeRef.current, modeEpochRef.current)) return
+      if (
+        !isCityAndModeResponseCurrent(
+          requestCityId,
+          requestCityEpoch,
+          'bmtc',
+          epoch,
+          activeCityIdRef.current,
+          cityEpochRef.current,
+          activeModeRef.current,
+          modeEpochRef.current,
+        )
+      ) {
+        return
+      }
       setFeedError(error instanceof Error ? error.message : 'Live positions are unavailable')
     } finally {
       if (requestRef.current === controller) {
@@ -672,11 +759,12 @@ function App() {
         setRefreshing(false)
       }
     }
-  }, [])
+  }, [canTrackLiveBus])
 
   useEffect(() => {
-    if (transportMode !== 'bmtc') {
+    if (transportMode !== 'bmtc' || !canTrackLiveBus) {
       requestRef.current?.abort()
+      setRefreshing(false)
       return
     }
     void refresh()
@@ -687,10 +775,10 @@ function App() {
       window.clearInterval(timer)
       requestRef.current?.abort()
     }
-  }, [refresh, transportMode])
+  }, [canTrackLiveBus, cityEpoch, refresh, transportMode])
 
   useEffect(() => {
-    if (transportMode !== 'metro') {
+    if (!hasMetro || transportMode !== 'metro') {
       metroAbortRef.current?.abort()
       return
     }
@@ -738,10 +826,10 @@ function App() {
       })
 
     return () => controller.abort()
-  }, [metroNetwork, metroPlanned, metroRetryCount, metroShapes, transportMode])
+  }, [hasMetro, metroNetwork, metroPlanned, metroRetryCount, metroShapes, transportMode])
 
   useEffect(() => {
-    if (transportMode !== 'metro' || metroSchedules) return
+    if (!hasMetro || transportMode !== 'metro' || metroSchedules) return
     const controller = new AbortController()
     const epoch = modeEpochRef.current
     setMetroSchedulesLoading(true)
@@ -769,10 +857,10 @@ function App() {
         if (!controller.signal.aborted) setMetroSchedulesLoading(false)
       })
     return () => controller.abort()
-  }, [metroSchedules, metroSchedulesRetryCount, transportMode])
+  }, [hasMetro, metroSchedules, metroSchedulesRetryCount, transportMode])
 
   useEffect(() => {
-    if (transportMode !== 'metro') {
+    if (!hasMetro || transportMode !== 'metro') {
       metroFleetRef.current?.clear()
       metroFleetRef.current = undefined
       metroFleetProviderRef.current = undefined
@@ -1088,6 +1176,7 @@ function App() {
 
   useEffect(() => {
     if (
+      !hasMetro ||
       transportMode !== 'metro' ||
       (metroFareCatalog && metroGtfsFares && metroFaresRetryCount === 0)
     ) {
@@ -1129,10 +1218,12 @@ function App() {
 
   useEffect(() => {
     document.title =
-      transportMode === 'metro'
-        ? 'Namma Radar — Namma Metro · Bengaluru'
-        : 'Namma Radar — Your City. Your Movement.'
-  }, [transportMode])
+      hasMetro && transportMode === 'metro'
+        ? `${city.branding.appName} — Metro · ${city.name}`
+        : city.id === 'bengaluru'
+          ? 'Namma Radar — Your City. Your Movement.'
+          : `${city.branding.appName} — ${city.name}`
+  }, [city.branding.appName, city.id, city.name, hasMetro, transportMode])
 
   useEffect(() => {
     if (!showResults) return
@@ -1247,6 +1338,7 @@ function App() {
   useEffect(() => {
     const bucket = selectedRoute?.patternBucket
     if (
+      !cityPatternsBase ||
       bucket === undefined ||
       patternShards[bucket] ||
       patternRequests.current.has(bucket) ||
@@ -1254,17 +1346,27 @@ function App() {
     )
       return
     const controller = new AbortController()
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
     patternRequests.current.add(bucket)
-    fetch(`/data/patterns/${String(bucket).padStart(2, '0')}.json`, {
+    fetch(`${cityPatternsBase}/${String(bucket).padStart(2, '0')}.json`, {
       signal: controller.signal,
     })
       .then((response) => {
         if (!response.ok) throw new Error(`Route patterns returned ${response.status}`)
         return response.json() as Promise<Pattern[]>
       })
-      .then((data) => setPatternShards((current) => ({ ...current, [bucket]: data })))
+      .then((data) => {
+        if (activeCityIdRef.current !== requestCityId || cityEpochRef.current !== requestCityEpoch) {
+          return
+        }
+        setPatternShards((current) => ({ ...current, [bucket]: data }))
+      })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
+        if (activeCityIdRef.current !== requestCityId || cityEpochRef.current !== requestCityEpoch) {
+          return
+        }
         setPatternErrors((current) => ({
           ...current,
           [bucket]: error instanceof Error ? error.message : 'Route details are unavailable',
@@ -1274,7 +1376,7 @@ function App() {
         patternRequests.current.delete(bucket)
       })
     return () => controller.abort()
-  }, [patternErrors, patternShards, selectedRoute?.patternBucket])
+  }, [cityPatternsBase, patternErrors, patternShards, selectedRoute?.patternBucket])
 
   useEffect(() => {
     if (!routePatterns.length || routePatterns.some((pattern) => pattern.id === selectedPatternId))
@@ -1622,6 +1724,104 @@ function App() {
     setTransportMode(nextMode)
   }, [])
 
+  // Clear all city-dependent data, caches, replay history, and transient state on city switch.
+  // Global preferences (themeMode, sidebarCollapsed, user location) are intentionally preserved.
+  useEffect(() => {
+    if (previousCityEpochRef.current === cityEpoch) return
+    previousCityEpochRef.current = cityEpoch
+    const nextMode = transitModeToShellMode(city.defaultMode)
+    activeModeRef.current = nextMode
+    modeEpochRef.current += 1
+    requestRef.current?.abort()
+    bmtcAsyncAbortRef.current?.abort()
+    metroAbortRef.current?.abort()
+    patternRequests.current.clear()
+    historyRef.current = []
+
+    setRefreshing(false)
+    setMetroLoading(false)
+    setVehicles([])
+    setFeedTimestamp(0)
+    setFeedError('')
+    setNetworkError('')
+    setBusRoutes(undefined)
+    setBusStops(undefined)
+    setPatternShards({})
+    setPatternErrors({})
+    setShapeMap(undefined)
+    setShapeError('')
+    setActiveServices([])
+    setMapBounds(undefined)
+
+    // Clear BMTC transient state
+    setSelectedRouteId('')
+    setSelectedPatternId('')
+    setSelectedStopId('')
+    setSelectedVehicleId('')
+    setFollowVehicleId('')
+    setRideVehicleId('')
+    setQuery('')
+    setShowResults(false)
+    setOriginQuery('')
+    setDestinationQuery('')
+    setOriginStopId('')
+    setDestinationStopId('')
+    setActiveJourneyField('')
+    setJourneyResults([])
+    setSelectedJourneyKey('')
+    setPickTarget('')
+    setJourneyError('')
+    setJourneyLoading(false)
+    setMapTime(null)
+    setPlaybackRate(0)
+    setTimeDialogOpen(false)
+
+    // Clear Metro transient & cached state
+    setMetroNetwork(undefined)
+    setMetroPlanned(undefined)
+    setMetroInfrastructure(undefined)
+    setMetroShapes({})
+    setMetroSchedules(undefined)
+    setMetroFareCatalog(undefined)
+    setMetroGtfsFares(undefined)
+    setMetroFareMetadata(undefined)
+    setSelectedMetroLineId('')
+    setSelectedMetroDirection('')
+    setSelectedMetroStationId('')
+    setMetroQuery('')
+    setMetroShowResults(false)
+    setMetroOriginStationId('')
+    setMetroDestinationStationId('')
+    setMetroSelectedJourney(undefined)
+    setMetroDepartureTimeSec(null)
+    setMetroFareCategory('SMART_CARD')
+    setMetroPassengerCount(25)
+    setMetroFollowActive(false)
+    setMetroRideActive(false)
+    setMetroRideCamera('chase')
+    setMetroRideControlsVisible(true)
+    setRideWindowSide('right')
+    setRideLightingOverride(undefined)
+    setMetroPlaybackPaused(false)
+    setMetroPlaybackSpeed(1)
+    setMetroWebglFallbackNotice('')
+    setMetroTrackingSnapshot(undefined)
+    setSelectedMetroTrainId('')
+    setFollowMetroTrainId('')
+    setMetroFleetRideActive(false)
+    setMetroFleetSnapshot(undefined)
+    setLiveSelectedMetroTrain(undefined)
+    setMetroFleetWebglNotice('')
+    setMetroCameraResetCount(0)
+    metroTimelineRef.current = undefined
+    metroFleetRef.current?.clear()
+    metroFleetRef.current = undefined
+    metroFleetProviderRef.current = undefined
+    clearMetroFareCache()
+
+    setTransportMode(nextMode)
+  }, [city.defaultMode, cityEpoch])
+
   const displayMetroLines = useMemo(
     () => (metroNetwork ? buildMetroDisplayLines(metroNetwork, metroPlanned) : []),
     [metroNetwork, metroPlanned],
@@ -1906,7 +2106,8 @@ function App() {
         await Promise.all(
           [...buckets].map(async (bucket) => {
             if (shards[bucket]) return
-            const response = await fetch(`/data/patterns/${String(bucket).padStart(2, '0')}.json`, {
+            if (!cityPatternsBase) return
+            const response = await fetch(`${cityPatternsBase}/${String(bucket).padStart(2, '0')}.json`, {
               signal: controller.signal,
             })
             if (!response.ok) throw new Error(`Route patterns returned ${response.status}`)
@@ -2282,6 +2483,7 @@ function App() {
     >
       <Suspense fallback={<div className="map-canvas" />}>
         <MapCanvas
+          city={city}
           mode={transportMode}
           routes={routes}
           stops={stopPlaces}
@@ -2384,7 +2586,7 @@ function App() {
               Namma<span>Radar</span>
             </span>
           </button>
-          <span className="city-tag">BENGALURU</span>
+          <CitySwitcher />
           <button
             className="sidebar-toggle"
             onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -2395,26 +2597,45 @@ function App() {
           </button>
         </header>
 
+        {isFallbackCity && invalidRequestedCity && (
+          <div className="city-fallback-banner" role="status">
+            <span>
+              City “{invalidRequestedCity}” isn’t available yet. Showing {city.name} instead.
+            </span>
+            <button
+              type="button"
+              className="location-feedback-close"
+              onClick={dismissFallbackNotice}
+              aria-label="Dismiss city notice"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         <div className="mode-switcher">
           <ToggleGroup
             type="single"
             value={transportMode}
             onValueChange={(value) => {
               if (isTransportMode(value) && value !== transportMode) {
+                if (value === 'metro' && !hasMetro) return
                 switchTransportMode(value)
               }
             }}
             aria-label="Transport mode"
-            className="mode-switcher-group"
+            className={`mode-switcher-group${hasMetro ? '' : ' is-single'}`}
           >
             <ToggleGroupItem value="bmtc" className="mode-switcher-item">
               <BusFront size={15} />
-              <span>BMTC Bus</span>
+              <span>{city.id === 'bengaluru' ? 'BMTC Bus' : 'City Bus'}</span>
             </ToggleGroupItem>
-            <ToggleGroupItem value="metro" className="mode-switcher-item">
-              <TrainFront size={15} />
-              <span>Namma Metro</span>
-            </ToggleGroupItem>
+            {hasMetro && (
+              <ToggleGroupItem value="metro" className="mode-switcher-item">
+                <TrainFront size={15} />
+                <span>Namma Metro</span>
+              </ToggleGroupItem>
+            )}
           </ToggleGroup>
           <Button
             type="button"
@@ -2626,33 +2847,39 @@ function App() {
 
             <div className="feed-strip">
               <span
-                className={`feed-indicator ${feedError ? 'offline' : feedTimestamp ? 'on' : 'pending'}`}
+                className={`feed-indicator ${!canTrackLiveBus ? 'offline' : feedError ? 'offline' : feedTimestamp ? 'on' : 'pending'}`}
               />
               <span className="feed-copy">
                 <strong>
-                  {feedError
-                    ? 'Live feed unavailable'
-                    : feedTimestamp
-                      ? 'BMTC buses on map'
-                      : 'Connecting to live feed'}
+                  {!canTrackLiveBus
+                    ? 'Static-only preview'
+                    : feedError
+                      ? 'Live feed unavailable'
+                      : feedTimestamp
+                        ? `${city.id === 'bengaluru' ? 'BMTC' : city.name} buses on map`
+                        : 'Connecting to live feed'}
                 </strong>
                 <small>
-                  {feedError
-                    ? 'Schedule and stops still work'
-                    : feedTimestamp
-                      ? `${vehicles.length.toLocaleString()} vehicles · ${ago(secondsOld ?? 0)}`
-                      : 'Checking current positions'}
+                  {!canTrackLiveBus
+                    ? 'No authorized live GPS feed available'
+                    : feedError
+                      ? 'Schedule and stops still work'
+                      : feedTimestamp
+                        ? `${vehicles.length.toLocaleString()} vehicles · ${ago(secondsOld ?? 0)}`
+                        : 'Checking current positions'}
                 </small>
               </span>
-              <button
-                className={`refresh-button ${refreshing ? 'spinning' : ''}`}
-                onClick={() => void refresh()}
-                disabled={refreshing}
-                aria-label="Refresh live bus positions"
-                title="Refresh live bus positions"
-              >
-                <RefreshCw size={16} />
-              </button>
+              {canTrackLiveBus && (
+                <button
+                  className={`refresh-button ${refreshing ? 'spinning' : ''}`}
+                  onClick={() => void refresh()}
+                  disabled={refreshing}
+                  aria-label="Refresh live bus positions"
+                  title="Refresh live bus positions"
+                >
+                  <RefreshCw size={16} />
+                </button>
+              )}
             </div>
 
             <div className="panel-scroll">
@@ -2942,9 +3169,36 @@ function App() {
                 </>
               ) : (
                 <section className="landing-panel">
+                  {!busStaticReady ? (
+                    <div className="city-static-notice" role="status">
+                      <span className="eyebrow">{city.branding.cityTag} · STATIC FOUNDATION</span>
+                      <h2>{city.name} city buses</h2>
+                      <p>
+                        {city.statusNote ??
+                          `Live bus tracking is unavailable for ${city.name} until an authorized GPS feed is connected.`}
+                      </p>
+                      <div className="city-static-operators" aria-label="Configured operators">
+                        {cityOperators.map((op) => (
+                          <span key={op.id} className="city-static-operator-chip">
+                            {op.shortName}
+                            {!op.dataVerified ? ' · pending data' : ''}
+                          </span>
+                        ))}
+                      </div>
+                      <p>
+                        No simulated or fabricated vehicle positions are displayed. Switch back to
+                        Bengaluru anytime for live BMTC and Namma Metro views.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
                   <span className="eyebrow">THE CITY, IN MOTION</span>
                   <h1>Where’s your bus?</h1>
-                  <p>See every live bus in Bengaluru. Tap one to follow it.</p>
+                  <p>
+                    {canTrackLiveBus
+                      ? `See every live bus in ${city.name}. Tap one to follow it.`
+                      : `Explore ${city.name} bus routes and stops. Live tracking is unavailable.`}
+                  </p>
                   <section className="journey-planner">
                     <div className="journey-heading">
                       <span>Plan a bus trip</span>
@@ -3280,13 +3534,17 @@ function App() {
                       vary.
                     </span>
                   </div>
+                    </>
+                  )}
                 </section>
               )}
             </div>
 
             <footer className="panel-footer">
               <span>
-                {routeCount} routes · {placeCount} stops
+                {busStaticReady
+                  ? `${routeCount} routes · ${placeCount} stops`
+                  : `${city.name} · static data pending`}
               </span>
               <a
                 href="https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka"
@@ -3533,57 +3791,65 @@ function App() {
       ) : (
         <>
           <div className="map-status">
-            <span className={`status-pip ${feedTimestamp && !feedError ? 'live' : ''}`} />
+            <span
+              className={`status-pip ${canTrackLiveBus && feedTimestamp && !feedError ? 'live' : ''}`}
+            />
             <strong>
-              {mapTime !== null
-                ? 'Map playback'
-                : feedTimestamp && !feedError
-                  ? 'Live positions'
-                  : 'Live buses'}
+              {!canTrackLiveBus
+                ? `${city.name} preview`
+                : mapTime !== null
+                  ? 'Map playback'
+                  : feedTimestamp && !feedError
+                    ? 'Live positions'
+                    : 'Live buses'}
             </strong>
             <span>
-              {mapTime !== null
-                ? mapVehicles.length
-                  ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses at ${formatIstTime(mapTime)} IST`
-                  : 'No captured positions at this time'
-                : feedError
-                  ? 'Realtime feed is unavailable'
-                  : feedTimestamp
-                    ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses shown`
-                    : 'Map data loaded'}
+              {!canTrackLiveBus
+                ? 'Live GPS unavailable'
+                : mapTime !== null
+                  ? mapVehicles.length
+                    ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses at ${formatIstTime(mapTime)} IST`
+                    : 'No captured positions at this time'
+                  : feedError
+                    ? 'Realtime feed is unavailable'
+                    : feedTimestamp
+                      ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses shown`
+                      : 'Map data loaded'}
             </span>
-            {refreshing && <RefreshCw className="status-spin" size={12} />}
+            {canTrackLiveBus && refreshing && <RefreshCw className="status-spin" size={12} />}
           </div>
 
-          <div className="service-filter" role="group" aria-label="Filter buses by service type">
-            <ToggleGroup
-              type="multiple"
-              value={activeServices}
-              onValueChange={(value) => setActiveServices(value as ServiceType[])}
-              variant="outline"
-              size="sm"
-              spacing={1}
-              aria-label="Bus service types"
-            >
-              {serviceTypes.map(({ id, label }) => {
-                const count = visibleMapVehicles.filter(
-                  (vehicle) => serviceTypeFor(vehicle, routeMap.get(vehicle.routeId)) === id,
-                ).length
-                return (
-                  <ToggleGroupItem
-                    key={id}
-                    value={id}
-                    aria-label={`${label}, ${count} buses`}
-                    className={`service-filter-item service-${id}`}
-                  >
-                    <span className="service-dot" />
-                    {label}
-                    <span className="service-count">{count}</span>
-                  </ToggleGroupItem>
-                )
-              })}
-            </ToggleGroup>
-          </div>
+          {canTrackLiveBus && (
+            <div className="service-filter" role="group" aria-label="Filter buses by service type">
+              <ToggleGroup
+                type="multiple"
+                value={activeServices}
+                onValueChange={(value) => setActiveServices(value as ServiceType[])}
+                variant="outline"
+                size="sm"
+                spacing={1}
+                aria-label="Bus service types"
+              >
+                {serviceTypes.map(({ id, label }) => {
+                  const count = visibleMapVehicles.filter(
+                    (vehicle) => serviceTypeFor(vehicle, routeMap.get(vehicle.routeId)) === id,
+                  ).length
+                  return (
+                    <ToggleGroupItem
+                      key={id}
+                      value={id}
+                      aria-label={`${label}, ${count} buses`}
+                      className={`service-filter-item service-${id}`}
+                    >
+                      <span className="service-dot" />
+                      {label}
+                      <span className="service-count">{count}</span>
+                    </ToggleGroupItem>
+                  )
+                })}
+              </ToggleGroup>
+            </div>
+          )}
         </>
       )}
 

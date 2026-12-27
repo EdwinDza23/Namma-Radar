@@ -1,3 +1,4 @@
+import { createLocalProjection, type LocalProjection } from '../../core/geo.ts'
 import {
   CITY_TILE_UNITS,
   CITY_TILE_ZOOM,
@@ -12,39 +13,31 @@ import {
 export type CityPoint = { x: number; y: number }
 
 const UNITS_PER_WORLD = CITY_TILE_UNITS * 2 ** CITY_TILE_ZOOM
-const EARTH_METERS = 40_075_016.686
-const ANCHOR_LAT = 12.9716
-const ANCHOR_LON = 77.5946
+const DEFAULT_ANCHOR_LAT = 12.9716
+const DEFAULT_ANCHOR_LON = 77.5946
+const DEFAULT_CITY_PROJECTION = createLocalProjection(DEFAULT_ANCHOR_LAT, DEFAULT_ANCHOR_LON)
 
-function toMercator(lat: number, lon: number): CityPoint {
-  const sin = Math.sin((lat * Math.PI) / 180)
-  return {
-    x: lon / 360 + 0.5,
-    y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI),
-  }
-}
-
-const anchor = toMercator(ANCHOR_LAT, ANCHOR_LON)
-/** The flat map's middle and scale in MapLibre's Mercator coordinates. */
+/** The flat map's middle and scale in MapLibre's Mercator coordinates (Bengaluru default). */
 export const CITY_ANCHOR = {
-  ...anchor,
-  metres: 1 / (EARTH_METERS * Math.cos((ANCHOR_LAT * Math.PI) / 180)),
+  x: DEFAULT_CITY_PROJECTION.mercatorOrigin.x,
+  y: DEFAULT_CITY_PROJECTION.mercatorOrigin.y,
+  metres: DEFAULT_CITY_PROJECTION.mercatorOrigin.metres,
 }
 
-export function toCityPoint(lat: number, lon: number): CityPoint {
-  const { x, y } = toMercator(lat, lon)
-  return {
-    x: (x - CITY_ANCHOR.x) / CITY_ANCHOR.metres,
-    y: (CITY_ANCHOR.y - y) / CITY_ANCHOR.metres,
-  }
+export function toCityPoint(
+  lat: number,
+  lon: number,
+  projection: LocalProjection = DEFAULT_CITY_PROJECTION,
+): CityPoint {
+  return projection.toLocal(lat, lon)
 }
 
-export function fromCityPoint(x: number, y: number): { lat: number; lon: number } {
-  const mercatorY = CITY_ANCHOR.y - y * CITY_ANCHOR.metres
-  return {
-    lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * mercatorY))) * 180) / Math.PI,
-    lon: (CITY_ANCHOR.x + x * CITY_ANCHOR.metres - 0.5) * 360,
-  }
+export function fromCityPoint(
+  x: number,
+  y: number,
+  projection: LocalProjection = DEFAULT_CITY_PROJECTION,
+): { lat: number; lon: number } {
+  return projection.toGeo(x, y)
 }
 
 /** Carriageway widths by class where nobody mapped one; the tile script clears the same width. */
@@ -221,14 +214,20 @@ export function facingCarriageway(
 }
 
 /** The tile that a place lies in, as in `RoadNetwork.tiles`. */
-export function tileKeyAt({ x, y }: CityPoint): string {
+export function tileKeyAt(
+  { x, y }: CityPoint,
+  projection: LocalProjection = DEFAULT_CITY_PROJECTION,
+): string {
   const tiles = 2 ** CITY_TILE_ZOOM
-  const column = Math.floor((CITY_ANCHOR.x + x * CITY_ANCHOR.metres) * tiles)
-  const row = Math.floor((CITY_ANCHOR.y - y * CITY_ANCHOR.metres) * tiles)
+  const { x: mx, y: my } = projection.localToMercator(x, y)
+  const column = Math.floor(mx * tiles)
+  const row = Math.floor(my * tiles)
   return `${column}-${row}`
 }
 
-export function createRoadNetwork(): RoadNetwork {
+export function createRoadNetwork(
+  projection: LocalProjection = DEFAULT_CITY_PROJECTION,
+): RoadNetwork {
   const tiles = new Map<string, CityRoad[]>()
   const nodes = new Map<string, CityNode>()
   const cells = new Map<string, Set<CityRoad>>()
@@ -359,12 +358,10 @@ export function createRoadNetwork(): RoadNetwork {
         const ys: number[] = []
         const along: number[] = []
         for (let i = start; i < start + count; i++) {
-          const x =
-            ((left + tile.roadPoints[i * 2]!) / UNITS_PER_WORLD - CITY_ANCHOR.x) /
-            CITY_ANCHOR.metres
-          const y =
-            (CITY_ANCHOR.y - (top + tile.roadPoints[i * 2 + 1]!) / UNITS_PER_WORLD) /
-            CITY_ANCHOR.metres
+          const { x, y } = projection.mercatorToLocal(
+            (left + tile.roadPoints[i * 2]!) / UNITS_PER_WORLD,
+            (top + tile.roadPoints[i * 2 + 1]!) / UNITS_PER_WORLD,
+          )
           const step = xs.length ? Math.hypot(x - xs.at(-1)!, y - ys.at(-1)!) : 0
           if (xs.length && step < 0.01) continue
           xs.push(x)
