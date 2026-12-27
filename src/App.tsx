@@ -43,7 +43,7 @@ import { useCityTracking } from './app/useCityTracking'
 import { ProviderHealthPopover } from './components/ProviderHealthPopover'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { createEmptyTrackingStateCounts } from './core/models/index.ts'
-import type { Pattern, Route, Stop, Vehicle } from './types'
+import { getVehicleKey, type Pattern, type Route, type Stop, type Vehicle } from './types'
 import {
   getServiceTypesForOperators,
   serviceTypeFor,
@@ -528,6 +528,7 @@ function App() {
     getCityAbortSignal,
   } = useCity()
   const hasMetro = isModeEnabled('metro')
+  const hasBus3DRide = Boolean(city.features.hasBus3DRide)
   const busStaticReady = city.availability.busStatic === 'ready'
   const busOperators = useMemo(
     () => cityOperators.filter((op) => op.modes.includes('bus')),
@@ -1534,13 +1535,13 @@ function App() {
   )
   const trackedMapVehicleId = rideVehicleId || followVehicleId || selectedVehicleId
   const vehiclesForMap = useMemo(() => {
-    if (filteredMapVehicles.some((vehicle) => vehicle.id === trackedMapVehicleId))
+    if (filteredMapVehicles.some((vehicle) => getVehicleKey(vehicle) === trackedMapVehicleId))
       return filteredMapVehicles
-    const tracked = mapVehicles.find((vehicle) => vehicle.id === trackedMapVehicleId)
+    const tracked = mapVehicles.find((vehicle) => getVehicleKey(vehicle) === trackedMapVehicleId)
     return tracked ? [...filteredMapVehicles, tracked] : filteredMapVehicles
   }, [filteredMapVehicles, mapVehicles, trackedMapVehicleId])
-  const selectedVehicle = mapVehicles.find((vehicle) => vehicle.id === selectedVehicleId)
-  const rideVehicle = mapVehicles.find((vehicle) => vehicle.id === rideVehicleId)
+  const selectedVehicle = mapVehicles.find((vehicle) => getVehicleKey(vehicle) === selectedVehicleId)
+  const rideVehicle = mapVehicles.find((vehicle) => getVehicleKey(vehicle) === rideVehicleId)
   const rideRoute = routeMap.get(rideVehicle?.routeId ?? selectedRouteId)
   const mapDayStart = istDayStart(mapTime ?? clock)
   const selectedMinute = Math.max(
@@ -1646,7 +1647,7 @@ function App() {
   const drawnRideBus = rideBusPose?.vehicleId === rideVehicleId ? rideBusPose : undefined
   const selectedVehicleLive = useMemo(
     () =>
-      selectedVehicle && liveSelectedPose?.vehicleId === selectedVehicle.id
+      selectedVehicle && liveSelectedPose?.vehicleId === getVehicleKey(selectedVehicle)
         ? { ...selectedVehicle, lat: liveSelectedPose.lat, lon: liveSelectedPose.lon }
         : selectedVehicle,
     [liveSelectedPose, selectedVehicle],
@@ -2788,26 +2789,30 @@ function App() {
   )
 
   const handleVehicleId = useCallback(
-    (vehicleId: string) => {
-      const vehicle = mapVehicles.find((candidate) => candidate.id === vehicleId)
-      setSelectedVehicleId(vehicleId)
+    (vehicleKeyOrId: string) => {
+      const vehicle = mapVehicles.find(
+        (candidate) => getVehicleKey(candidate) === vehicleKeyOrId,
+      )
+      const resolvedKey = vehicle ? getVehicleKey(vehicle) : vehicleKeyOrId
+      setSelectedVehicleId(resolvedKey)
       setSelectedRouteId(vehicle?.routeId ?? '')
       setSelectedPatternId('')
       setSelectedStopId('')
       setFollowVehicleId('')
       setPickTarget('')
-      setRideVehicleId((current) => (current ? vehicleId : current))
+      setRideVehicleId((current) => (current && hasBus3DRide ? resolvedKey : ''))
     },
-    [mapVehicles],
+    [hasBus3DRide, mapVehicles],
   )
 
   const startRide = () => {
-    if (!selectedVehicle) return
-    setRideVehicleId(selectedVehicle.id)
+    if (!selectedVehicle || !hasBus3DRide) return
+    const key = getVehicleKey(selectedVehicle)
+    setRideVehicleId(key)
     setRideCamera('chase')
     setRideLightingOverride(undefined)
     setRideControlsVisible(true)
-    setFollowVehicleId(selectedVehicle.id)
+    setFollowVehicleId(key)
     if (playbackRate !== 0 && ![1, 2, 4].includes(playbackRate)) setPlaybackRate(ridePlaybackSpeed)
   }
 
@@ -2982,7 +2987,8 @@ function App() {
   const placeCount = busRoutes?.counts.places.toLocaleString() ?? '…'
 
   const isAnyRiding = Boolean(
-    rideVehicleId || (transportMode === 'metro' && (metroRideActive || metroFleetRideActive)),
+    (hasBus3DRide && rideVehicleId) ||
+      (transportMode === 'metro' && (metroRideActive || metroFleetRideActive)),
   )
   const fleetRideTracking: MetroTrackingState | undefined =
     transportMode === 'metro' && metroFleetRideActive && selectedMetroTrain
@@ -3146,7 +3152,7 @@ function App() {
           mapTheme={resolvedTheme}
           followVehicleId={followVehicleId}
           ride={
-            rideVehicleId
+            hasBus3DRide && rideVehicleId
               ? {
                   vehicleId: rideVehicleId,
                   camera: rideCamera,
@@ -3676,19 +3682,19 @@ function App() {
                     route={routeMap.get(selectedVehicle.routeId)}
                     progress={selectedBusProgress}
                     clockMs={clock}
-                    isFollowing={followVehicleId === selectedVehicle.id}
+                    isFollowing={followVehicleId === getVehicleKey(selectedVehicle)}
                     isLoadingRoute={loadingShapes}
+                    canRide3D={hasBus3DRide}
                     operatorName={
                       cityOperators.find((op) => op.id === selectedVehicle.operatorId)?.shortName ??
                       busLabel
                     }
                     cityName={city.name}
                     providerAttribution={selectedVehicle.sourceAttribution}
-                    onToggleFollow={() =>
-                      setFollowVehicleId((current) =>
-                        current === selectedVehicle.id ? '' : selectedVehicle.id,
-                      )
-                    }
+                    onToggleFollow={() => {
+                      const key = getVehicleKey(selectedVehicle)
+                      setFollowVehicleId((current) => (current === key ? '' : key))
+                    }}
                     onStartRide={startRide}
                     onOpenRoute={
                       routeMap.get(selectedVehicle.routeId)
@@ -3937,9 +3943,9 @@ function App() {
                               const route = routeMap.get(vehicle.routeId)
                               return (
                                 <button
-                                  key={vehicle.id}
+                                  key={getVehicleKey(vehicle)}
                                   className="nearby-bus"
-                                  onClick={() => handleVehicleId(vehicle.id)}
+                                  onClick={() => handleVehicleId(getVehicleKey(vehicle))}
                                 >
                                   <RouteBadge
                                     route={
@@ -4308,9 +4314,9 @@ function App() {
                             const route = routeMap.get(vehicle.routeId)
                             return (
                               <button
-                                key={vehicle.id}
+                                key={getVehicleKey(vehicle)}
                                 className="nearby-bus"
-                                onClick={() => handleVehicleId(vehicle.id)}
+                                onClick={() => handleVehicleId(getVehicleKey(vehicle))}
                               >
                                 <RouteBadge
                                   route={
@@ -4569,7 +4575,7 @@ function App() {
         )}
       </aside>
 
-      {rideVehicleId && (
+      {hasBus3DRide && rideVehicleId && (
         <AppErrorBoundary variant="panel" title="3D ride controls unavailable">
           <Suspense fallback={null}>
             <RidePanel

@@ -10,7 +10,7 @@ import type {
   SymbolLayerSpecification,
 } from 'maplibre-gl'
 import type { FeatureCollection, Point } from 'geojson'
-import type { Route, Stop, Vehicle } from './types'
+import { getVehicleKey, type Route, type Stop, type Vehicle } from './types'
 import {
   applyRideZoom,
   carryRideCameraPose,
@@ -1109,7 +1109,9 @@ export function MapCanvas({
     [activeCity, busProjection, routes],
   )
   const busRoadsRef = useRef(busRoads)
-  const describeBusRef = useRef<(vehicle: Vehicle) => BusLook>((vehicle) => ({ id: vehicle.id }))
+  const describeBusRef = useRef<(vehicle: Vehicle) => BusLook>((vehicle) => ({
+    id: getVehicleKey(vehicle),
+  }))
   busRoadsRef.current = busRoads
   const busMotion = useMemo(
     () =>
@@ -1153,7 +1155,7 @@ export function MapCanvas({
     const route = routesById.get(vehicle.routeId)
     const trip = busRoadsRef.current.tripOf(vehicle)
     return {
-      id: vehicle.id,
+      id: getVehicleKey(vehicle),
       service: serviceTypeFor(vehicle, route, activeBusOperators),
       routeNumber: route?.number,
       destination:
@@ -1271,7 +1273,11 @@ export function MapCanvas({
       const bindVehicleLayerEvents = (layerId: string) => {
         map.on('click', layerId, (event) => {
           if (modeRef.current !== 'bmtc') return
-          const vehicleId = String(event.features?.[0]?.properties?.vehicleId ?? '')
+          const vehicleId = String(
+            event.features?.[0]?.properties?.vehicleKey ||
+              event.features?.[0]?.properties?.vehicleId ||
+              '',
+          )
           if (vehicleId) callbacks.current.onVehicle(vehicleId)
         })
         map.on('mouseenter', layerId, () => {
@@ -3279,7 +3285,7 @@ export function MapCanvas({
       mapTimestampRef.current === null || mapTimestampRef.current === undefined ? undefined : 1.25,
     )
     const trackedId = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
-    const trackedVehicle = vehicles.find((vehicle) => vehicle.id === trackedId)
+    const trackedVehicle = vehicles.find((vehicle) => getVehicleKey(vehicle) === trackedId)
     if (trackedId && trackedVehicle)
       lastTrackedVehicleRef.current = { id: trackedId, vehicle: trackedVehicle }
   }, [followVehicleId, ready, ride?.vehicleId, selectedVehicleId, vehicles])
@@ -3305,8 +3311,10 @@ export function MapCanvas({
     }
     const vehicleProperties = ({ bearing, isStale, vehicle }: DrawnBus) => {
       const route = routesById.get(vehicle.routeId)
+      const vehicleKey = getVehicleKey(vehicle)
       return {
         vehicleId: vehicle.id,
+        vehicleKey,
         routeNumber: route?.number ?? '',
         bearing: bearing ?? 0,
         marker: vehicleMarker(vehicle, route, activeBusOperators),
@@ -3325,7 +3333,7 @@ export function MapCanvas({
       const all =
         trackedId &&
         lastTracked?.id === trackedId &&
-        !shown.some((vehicle) => vehicle.id === trackedId)
+        !shown.some((vehicle) => getVehicleKey(vehicle) === trackedId)
           ? [...shown, lastTracked.vehicle]
           : shown
       const view = map.getZoom() >= UNCLUSTERED_ZOOM ? map.getBounds() : undefined
@@ -3333,7 +3341,8 @@ export function MapCanvas({
       const marginLon = view ? (view.getEast() - view.getWest()) * 0.2 : 0
       const moving: DrawnBus[] = []
       for (const vehicle of all) {
-        const pose = busMotion.poseAt(vehicle.id, now)
+        const key = getVehicleKey(vehicle)
+        const pose = busMotion.poseAt(key, now)
         const { lat, lon, bearing } = pose ?? vehicle
         if (
           view &&
@@ -3344,7 +3353,7 @@ export function MapCanvas({
         )
           continue
         moving.push({
-          id: vehicle.id,
+          id: key,
           lat,
           lon,
           bearing,
@@ -3357,7 +3366,7 @@ export function MapCanvas({
         source?.setData(pointCollection(buses, vehicleProperties))
       }
       const isHighlighted = ({ vehicle }: DrawnBus) =>
-        vehicle.id === trackedId || vehicle.routeId === highlightRouteRef.current
+        getVehicleKey(vehicle) === trackedId || vehicle.routeId === highlightRouteRef.current
       const highlighted = moving.filter(isHighlighted)
       if (highlighted.length || highlightedShownRef.current) setBuses('route-vehicles', highlighted)
       highlightedShownRef.current = highlighted.length > 0

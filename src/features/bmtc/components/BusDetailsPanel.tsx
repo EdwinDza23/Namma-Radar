@@ -31,6 +31,8 @@ type Props = {
   clockMs: number
   isFollowing: boolean
   isLoadingRoute: boolean
+  /** Enables the "Ride in 3D" action only when the active city supports 3D bus rides. */
+  canRide3D?: boolean
   operatorName?: string
   cityName?: string
   providerAttribution?: string
@@ -54,6 +56,7 @@ export function BusDetailsPanel({
   clockMs,
   isFollowing,
   isLoadingRoute,
+  canRide3D = true,
   operatorName,
   cityName,
   providerAttribution,
@@ -136,6 +139,12 @@ export function BusDetailsPanel({
           <span title={vehicle.vehicleKey ? `Composite ID: ${vehicle.vehicleKey}` : undefined}>
             {vehicle.label ? `${vehicle.label} (${vehicle.id})` : `Vehicle ${vehicle.id}`}
           </span>
+          {vehicle.licensePlate && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Plate {vehicle.licensePlate}</span>
+            </>
+          )}
           <span aria-hidden="true">·</span>
           <span>{displayOperator}</span>
           {vehicle.routeId && (
@@ -289,12 +298,21 @@ export function BusDetailsPanel({
             <strong>{formatIstTime(vehicle.timestamp * 1000)}</strong>
           </div>
         </div>
-        {(occupancyLabel || stopStatusLabel) && (
+        {stopStatusLabel && (
+          <div className="bus-telemetry-cell">
+            <MapPin size={13} aria-hidden="true" />
+            <div>
+              <span>Stop status</span>
+              <strong>{stopStatusLabel}</strong>
+            </div>
+          </div>
+        )}
+        {occupancyLabel && (
           <div className="bus-telemetry-cell">
             <Users size={13} aria-hidden="true" />
             <div>
-              <span>{occupancyLabel ? 'Occupancy' : 'Status'}</span>
-              <strong>{occupancyLabel ?? stopStatusLabel}</strong>
+              <span>Occupancy</span>
+              <strong>{occupancyLabel}</strong>
             </div>
           </div>
         )}
@@ -318,10 +336,12 @@ export function BusDetailsPanel({
           <LocateFixed size={15} />
           {isFollowing ? 'Stop following' : 'Follow bus'}
         </button>
-        <button type="button" className="primary-button" onClick={onStartRide}>
-          <BusFront size={15} />
-          Ride in 3D
-        </button>
+        {canRide3D && (
+          <button type="button" className="primary-button" onClick={onStartRide}>
+            <BusFront size={15} />
+            Ride in 3D
+          </button>
+        )}
       </div>
       {onOpenRoute && (
         <button type="button" className="bus-open-route-btn" onClick={onOpenRoute}>

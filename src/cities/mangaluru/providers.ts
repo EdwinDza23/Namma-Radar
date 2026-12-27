@@ -1,4 +1,7 @@
 import type { DataProvider } from '../types.ts'
+import { DEFAULT_REST_JSON_MAPPING } from '../../data/providers/adapter-factory.ts'
+import type { RestJsonFieldMapping } from '../../data/providers/rest-json-provider.ts'
+import { MANGALURU_PROXY_ENV_VARS, MANGALURU_PROXY_ROUTES } from './proxy-contract.ts'
 
 /**
  * Mangaluru active data providers.
@@ -52,7 +55,7 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     transport: 'polling',
     auth: {
       type: 'backend_proxy',
-      envKeyHint: 'MSCL_ICCC_API_KEY',
+      envKeyHint: MANGALURU_PROXY_ENV_VARS.mscl.apiKey,
       proxyPath: '',
     },
     pollIntervalMs: 30_000,
@@ -63,7 +66,7 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     maxRetries: 2,
     rateLimitMinIntervalMs: 10_000,
     enabled: false,
-    notes: 'Requires official MSCL ICCC API agreement and backend proxy before enabling.',
+    notes: `Requires official MSCL ICCC API agreement and backend proxy at ${MANGALURU_PROXY_ROUTES.mscl} (sanitized via sanitizeUpstreamVehicleForProxy) before enabling.`,
   },
   {
     id: 'mangaluru-ksrtc-rt-pending',
@@ -81,7 +84,7 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     transport: 'polling',
     auth: {
       type: 'backend_proxy',
-      envKeyHint: 'KSRTC_GTFS_RT_TOKEN',
+      envKeyHint: MANGALURU_PROXY_ENV_VARS.ksrtc.token,
       proxyPath: '',
     },
     pollIntervalMs: 30_000,
@@ -92,7 +95,7 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     maxRetries: 2,
     rateLimitMinIntervalMs: 10_000,
     enabled: false,
-    notes: 'Requires authorized KSRTC feed access and verified urban Mangaluru route mapping.',
+    notes: `Requires authorized KSRTC feed access, backend proxy at ${MANGALURU_PROXY_ROUTES.ksrtc}, and verified urban Mangaluru route mapping.`,
   },
   {
     id: 'mangaluru-chalo-partner-pending',
@@ -110,7 +113,7 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     transport: 'polling',
     auth: {
       type: 'backend_proxy',
-      envKeyHint: 'CHALO_PARTNER_API_KEY',
+      envKeyHint: MANGALURU_PROXY_ENV_VARS.chalo.apiKey,
       proxyPath: '',
     },
     pollIntervalMs: 30_000,
@@ -121,6 +124,15 @@ export const MANGALURU_FUTURE_PROVIDER_CONTRACTS: readonly DataProvider[] = [
     maxRetries: 2,
     rateLimitMinIntervalMs: 10_000,
     enabled: false,
-    notes: 'No public API available; public consumer tracking was suspended in Mangaluru. Do not reverse-engineer.',
+    notes: `No public API available; public consumer tracking was suspended in Mangaluru. Future authorized partner proxy route: ${MANGALURU_PROXY_ROUTES.chalo}. Do not reverse-engineer.`,
   },
 ]
+
+/**
+ * Declarative REST/JSON field mappings ready for `useCityTracking({ providerMappings })`
+ * once any authorized Mangaluru proxy returns `MangaluruNormalizedProxyPayload`.
+ */
+export const MANGALURU_PROVIDER_REST_MAPPINGS: Readonly<Record<string, RestJsonFieldMapping>> = {
+  'mangaluru-mscl-iccc-rt-pending': DEFAULT_REST_JSON_MAPPING,
+  'mangaluru-chalo-partner-pending': DEFAULT_REST_JSON_MAPPING,
+}

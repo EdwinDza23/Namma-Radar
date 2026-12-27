@@ -5,7 +5,7 @@ import type { City, DataProvider } from '../../core/models/index.ts'
 import { decodePolyline } from '../../core/polyline.ts'
 import { loadCityDataset, type CityLoaderContext } from '../../core/transit/index.ts'
 import { cityCacheManager } from '../../data/cache.ts'
-import type { Pattern, Route, Vehicle } from '../../types.ts'
+import { getVehicleKey, type Pattern, type Route, type Vehicle } from '../../types.ts'
 import {
   buildRoadPath,
   headingDifference,
@@ -69,13 +69,13 @@ export type BusRoads = {
   /** Downloads the roads of these routes; `onLoaded` runs once for each batch that arrives. */
   request: (routeIds: Iterable<string>, onLoaded: () => void) => void
   roadOf: (
-    vehicle: Pick<Vehicle, 'id' | 'routeId'>,
+    vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
     at: MapPoint,
     heading?: number,
   ) => RoadPath | undefined
   /** The road, stops and destination last found for a bus; 'loading' until its shapes arrived. */
   tripOf: (
-    vehicle: Pick<Vehicle, 'id' | 'routeId'>,
+    vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
   ) => { pattern: Pattern; path: RoadPath } | 'loading' | undefined
 }
 
@@ -174,7 +174,8 @@ export function createBusRoads(
     },
     roadOf(vehicle, at, heading) {
       if (!shapes) return undefined
-      const lastShape = lastShapeByBus.get(vehicle.id)
+      const key = getVehicleKey(vehicle)
+      const lastShape = lastShapeByBus.get(key)
       let best: { shape: Pattern; path: RoadPath } | undefined
       let bestCost = Infinity
       for (const shape of shapesByRoute.get(vehicle.routeId) ?? []) {
@@ -189,12 +190,12 @@ export function createBusRoads(
         bestCost = cost
         best = { shape, path }
       }
-      if (best) lastShapeByBus.set(vehicle.id, best.shape)
+      if (best) lastShapeByBus.set(key, best.shape)
       return best?.path
     },
     tripOf(vehicle) {
       if (!shapesUrl || !patternsBase) return undefined
-      const shape = lastShapeByBus.get(vehicle.id)
+      const shape = lastShapeByBus.get(getVehicleKey(vehicle))
       const path = shape && pathFor(shape.shapeId)
       if (path) return { pattern: shape, path }
       const bucket = bucketByRoute.get(vehicle.routeId)

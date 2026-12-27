@@ -1,5 +1,5 @@
 import type { EquirectangularProjection } from '../../core/geo.ts'
-import type { Vehicle } from '../../types.ts'
+import { getVehicleKey, type Vehicle } from '../../types.ts'
 import {
   headingDifference,
   headingOf,
@@ -189,7 +189,7 @@ export type BusMotionEngine = {
  */
 export function createBusMotionEngine(options: {
   roadOf?: (
-    vehicle: Pick<Vehicle, 'id' | 'routeId'>,
+    vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
     at: MapPoint,
     heading?: number,
   ) => RoadPath | undefined
@@ -290,10 +290,11 @@ export function createBusMotionEngine(options: {
   }
 
   const applyReport = (vehicle: Vehicle, nowMs: number, stepSec?: number) => {
+    const key = getVehicleKey(vehicle)
     const fix = toMapPoint(vehicle.lat, vehicle.lon, options.projection)
-    const known = buses.get(vehicle.id)
+    const known = buses.get(key)
     if (!known || nowMs - known.seenMs > staleThresholdMs) {
-      buses.set(vehicle.id, {
+      buses.set(key, {
         fix,
         fixMs: nowMs,
         heading: vehicle.bearing,
@@ -359,8 +360,9 @@ export function createBusMotionEngine(options: {
   return {
     update(vehicles, nowMs, stepSec) {
       for (const vehicle of vehicles) {
-        vehiclesById.set(vehicle.id, vehicle)
-        reports.set(vehicle.id, { vehicle, stepSec })
+        const key = getVehicleKey(vehicle)
+        vehiclesById.set(key, vehicle)
+        reports.set(key, { vehicle, stepSec })
       }
       settle(nowMs)
       for (const [id, bus] of buses) {

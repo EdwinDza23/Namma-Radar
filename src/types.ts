@@ -66,3 +66,11 @@ export type Vehicle = {
   sourceAttribution?: string
   isLiveSource?: boolean
 }
+
+/**
+ * Returns the collision-free composite tracking key (`cityId:operatorId:vehicleId`)
+ * for a vehicle, falling back to bare `id` only for legacy unnormalized records.
+ */
+export function getVehicleKey(vehicle: Pick<Vehicle, 'id' | 'vehicleKey'>): string {
+  return vehicle.vehicleKey || vehicle.id
+}

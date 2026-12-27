@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCityBounds, getLiveBusProviders } from '../cities/config-service.ts'
 import type { City, DataProvider, DataProviderHealth } from '../core/models/index.ts'
 import {
-  createGtfsRealtimeAdapter,
+  createLiveTrackingAdapter,
   createMultiProviderOrchestrator,
   type AggregatedTrackingSnapshot,
   type LiveTrackingProviderAdapter,
   type MultiProviderTrackingOrchestrator,
+  type RestJsonFieldMapping,
 } from '../data/providers/index.ts'
 
 export interface UseCityTrackingOptions {
@@ -15,6 +16,8 @@ export interface UseCityTrackingOptions {
   enabled: boolean
   /** Optional custom adapters (overrides default registry resolution for tests/extensions). */
   adapters?: readonly LiveTrackingProviderAdapter[]
+  /** Optional per-provider REST/JSON field mappings keyed by `provider.id`. */
+  providerMappings?: Readonly<Record<string, RestJsonFieldMapping>>
   /** Called whenever a fresh aggregated snapshot is emitted. */
   onSnapshot?: (snapshot: AggregatedTrackingSnapshot) => void
   /** Local wall-clock interval (ms) to reclassify stale GPS without network polling. */
@@ -57,13 +60,14 @@ export function useCityTracking(options: UseCityTrackingOptions): UseCityTrackin
     if (providers.length === 0) return []
     const bounds = getCityBounds(city)
     return providers.map((provider) =>
-      createGtfsRealtimeAdapter({
+      createLiveTrackingAdapter({
         city,
         provider,
         bounds,
+        restMapping: options.providerMappings?.[provider.id],
       }),
     )
-  }, [city, options.adapters, providers])
+  }, [city, options.adapters, options.providerMappings, providers])
 
   const [snapshot, setSnapshot] = useState<AggregatedTrackingSnapshot | undefined>(undefined)
   const orchestratorRef = useRef<MultiProviderTrackingOrchestrator | null>(null)
