@@ -464,3 +464,141 @@ export function matchOneChangeBmtcJourneys(
     .slice(0, limit)
     .map(({ legs }) => legs)
 }
+
+/** Finds the closest StopPlace to any map or GPS coordinate. */
+export function findNearestStopPlace<T extends Stop>(
+  places: readonly T[],
+  lat: number,
+  lon: number,
+  maxDistanceMeters = Infinity,
+): { stop: T; distanceMeters: number } | undefined {
+  let best: T | undefined
+  let bestDist = Infinity
+  for (const place of places) {
+    const d = distanceMeters(lat, lon, place.lat, place.lon)
+    if (d < bestDist) {
+      bestDist = d
+      best = place
+    }
+  }
+  if (!best || bestDist > maxDistanceMeters) return undefined
+  return { stop: best, distanceMeters: bestDist }
+}
+
+export type JourneyMetrics = {
+  totalStops: number
+  transfers: number
+  busDistanceMeters: number
+  walkDistanceMeters: number
+  totalDistanceMeters: number
+  /** Honest city-bus duration estimate range (minutes), based on distance + transfer dwell. */
+  estMinMinutes: number
+  estMaxMinutes: number
+}
+
+const WALK_SPEED_MPS = 1.33 // ~4.8 km/h
+const CITY_BUS_FAST_MPS = 5.8 // ~21 km/h free-flow urban
+const CITY_BUS_SLOW_MPS = 3.6 // ~13 km/h congested urban
+const TRANSFER_WAIT_MIN_MIN = 4
+const TRANSFER_WAIT_MAX_MIN = 10
+
+function legSliceStops(
+  pattern: Pattern,
+  boardStopId: string | undefined,
+  alightStopId: string | undefined,
+  originIds?: ReadonlySet<string>,
+  destinationIds?: ReadonlySet<string>,
+): string[] {
+  const { stopIds } = pattern
+  let start = -1
+  let end = -1
+  if (boardStopId) start = stopIds.indexOf(boardStopId)
+  else if (originIds) start = stopIds.findIndex((id) => originIds.has(id))
+  if (alightStopId) {
+    for (let i = Math.max(0, start); i < stopIds.length; i++) {
+      if (stopIds[i] === alightStopId) {
+        end = i
+        break
+      }
+    }
+  } else if (destinationIds) {
+    for (let i = Math.max(0, start); i < stopIds.length; i++) {
+      if (destinationIds.has(stopIds[i]!)) {
+        end = i
+        break
+      }
+    }
+  }
+  if (start >= 0 && end >= start) return stopIds.slice(start, end + 1)
+  return stopIds
+}
+
+/**
+ * Computes distance, transfer count, and an honest distance-based duration estimate for a BMTC
+ * journey (direct or 1-change). Does not fabricate live traffic ETAs.
+ */
+export function computeJourneyMetrics(
+  legs: readonly JourneyOption[],
+  stopMap: ReadonlyMap<string, Stop>,
+  options: { originIds?: ReadonlySet<string>; destinationIds?: ReadonlySet<string> } = {},
+): JourneyMetrics {
+  let busDistanceMeters = 0
+  let walkDistanceMeters = 0
+  let totalStops = 0
+
+  for (const leg of legs) {
+    totalStops += leg.stopCount
+    if (leg.walk) {
+      walkDistanceMeters += Math.max(0, leg.walk.boardMeters) + Math.max(0, leg.walk.alightMeters)
+    }
+    const slice = legSliceStops(
+      leg.pattern,
+      leg.walk?.boardStopId,
+      leg.walk?.alightStopId,
+      options.originIds,
+      options.destinationIds,
+    )
+    for (let i = 1; i < slice.length; i++) {
+      const a = stopMap.get(slice[i - 1]!)
+      const b = stopMap.get(slice[i]!)
+      if (a && b) busDistanceMeters += distanceMeters(a.lat, a.lon, b.lat, b.lon)
+    }
+  }
+
+  // Road curves typically add ~22% over straight stop-to-stop chords
+  const roadEstimatedBusMeters = busDistanceMeters * 1.22
+  const transfers = Math.max(0, legs.length - 1)
+  const walkMinutes = walkDistanceMeters / WALK_SPEED_MPS / 60
+  const estMinMinutes = Math.max(
+    1,
+    Math.round(
+      roadEstimatedBusMeters / CITY_BUS_FAST_MPS / 60 +
+        walkMinutes +
+        transfers * TRANSFER_WAIT_MIN_MIN,
+    ),
+  )
+  const estMaxMinutes = Math.max(
+    estMinMinutes + 2,
+    Math.round(
+      roadEstimatedBusMeters / CITY_BUS_SLOW_MPS / 60 +
+        walkMinutes +
+        transfers * TRANSFER_WAIT_MAX_MIN,
+    ),
+  )
+
+  return {
+    totalStops,
+    transfers,
+    busDistanceMeters: roadEstimatedBusMeters,
+    walkDistanceMeters,
+    totalDistanceMeters: roadEstimatedBusMeters + walkDistanceMeters,
+    estMinMinutes,
+    estMaxMinutes,
+  }
+}
+
+export function formatDistanceLabel(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) return '—'
+  if (meters < 1000) return `${Math.max(10, Math.round(meters / 10) * 10)} m`
+  return `${(meters / 1000).toFixed(meters >= 10_000 ? 0 : 1)} km`
+}

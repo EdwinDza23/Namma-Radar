@@ -88,7 +88,18 @@ import { spreadFirstDraws } from './map-first-draws'
 import { yieldToMain } from './core/main-thread'
 import { serviceTypeFor, vehicleMarker } from './vehicleMarkers'
 import { Button } from './components/ui/button'
-import { Compass, House, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
+import {
+  applyCartographicOptions,
+  buildCartographicStyle,
+  getCartographicLight,
+  getCartographicSky,
+  MAP_BUILDING_3D_LAYER_ID,
+  MAP_POI_TRANSIT_LAYER_ID,
+  type CartographicOptions,
+  type MapLayerPreset,
+} from './core/map-style'
+import { MapLayersPopover } from './components/MapLayersPopover'
+import { Compass, House, Layers, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
 
 import type { ActiveMapEvent } from './events/shared/use-event-studio'
 
@@ -166,6 +177,19 @@ type Props = {
   sidebarCollapsed: boolean
   mapTheme: 'light' | 'dark'
   followVehicleId?: string
+  selectedVehicleId?: string
+  activeRouteStops?: {
+    id: string
+    name: string
+    lat: number
+    lon: number
+    role: 'origin' | 'destination' | 'transfer' | 'completed' | 'next' | 'upcoming'
+  }[]
+  pickTarget?: 'origin' | 'destination' | ''
+  onPickLocation?: (coords: { lat: number; lon: number }) => void
+  onCancelPick?: () => void
+  followingLabel?: string
+  onExitFollow?: () => void
   ride?: {
     vehicleId: string
     camera: RideCamera
@@ -184,6 +208,9 @@ type Props = {
 const BMTC_LAYER_IDS = [
   'route-casing',
   'route-line',
+  'active-route-stops-halo',
+  'active-route-stops-dots',
+  'active-route-stops-labels',
   'stop-dots',
   'stop-labels',
   'vehicle-clusters',
@@ -225,35 +252,41 @@ const empty: FeatureCollection = { type: 'FeatureCollection', features: [] }
  * CARTO's style with the app's own sources and layers on top. Adding them to the finished map one at
  * a time makes MapLibre serialize the whole style for each. Bus icons follow once they are drawn.
  */
-function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecification {
+function withAppLayers(
+  style: StyleSpecification,
+  options: CartographicOptions,
+): StyleSpecification {
+  const { isDark } = options
+  const styled = buildCartographicStyle(style, options)
   return {
-    ...style,
+    ...styled,
     sources: {
-      ...style.sources,
+      ...styled.sources,
       stops: { type: 'geojson', data: empty },
       vehicles: {
         type: 'geojson',
         data: empty,
         cluster: true,
-        clusterRadius: 44,
+        clusterRadius: 48,
         clusterMaxZoom: 12,
       },
       'route-vehicles': { type: 'geojson', data: empty },
       'active-route': { type: 'geojson', data: empty },
+      'active-route-stops': { type: 'geojson', data: empty },
       'user-location': { type: 'geojson', data: empty },
     },
     layers: [
       // Country and ocean names and the like, which only show further out than the map goes
-      ...style.layers.filter((layer) => (layer.maxzoom ?? Infinity) > MIN_ZOOM),
+      ...styled.layers.filter((layer) => (layer.maxzoom ?? Infinity) > MIN_ZOOM),
       {
         id: 'route-casing',
         type: 'line',
         source: 'active-route',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': isDark ? '#0e1714' : '#fffdf9',
-          'line-width': 9,
-          'line-opacity': 0.9,
+          'line-color': isDark ? '#13181e' : '#ffffff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 6.5, 13, 9, 17, 12],
+          'line-opacity': 0.94,
         },
       },
       {
@@ -262,9 +295,156 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
         source: 'active-route',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': isDark ? '#28c495' : '#168567',
-          'line-width': 5,
-          'line-opacity': 0.94,
+          'line-color': isDark ? '#2cc898' : '#127a5d',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3.8, 13, 5.2, 17, 7.2],
+          'line-opacity': 0.98,
+        },
+      },
+      {
+        id: 'active-route-stops-halo',
+        type: 'circle',
+        source: 'active-route-stops',
+        filter: ['in', ['get', 'role'], ['literal', ['origin', 'destination', 'transfer', 'next']]],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12, 17, 15],
+          'circle-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            'rgba(18, 122, 93, 0.22)',
+            'destination',
+            'rgba(23, 35, 48, 0.22)',
+            'transfer',
+            'rgba(217, 119, 6, 0.24)',
+            'rgba(28, 154, 113, 0.28)',
+          ],
+          'circle-stroke-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            isDark ? '#43d4a6' : '#127a5d',
+            'destination',
+            isDark ? '#dce6f0' : '#1e2c3a',
+            'transfer',
+            '#d97706',
+            isDark ? '#43d4a6' : '#127a5d',
+          ],
+          'circle-stroke-width': 2,
+        },
+      },
+      {
+        id: 'active-route-stops-dots',
+        type: 'circle',
+        source: 'active-route-stops',
+        paint: {
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['match', ['get', 'role'], ['origin', 'destination', 'transfer', 'next'], 5.2, 2.2],
+            13,
+            ['match', ['get', 'role'], ['origin', 'destination', 'transfer', 'next'], 6.8, 3.8],
+            17,
+            ['match', ['get', 'role'], ['origin', 'destination', 'transfer', 'next'], 8.2, 5.2],
+          ],
+          'circle-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            isDark ? '#2cc898' : '#127a5d',
+            'destination',
+            isDark ? '#e6eef6' : '#1d2935',
+            'transfer',
+            '#f59e0b',
+            'completed',
+            isDark ? '#4b5968' : '#b7c1c9',
+            'next',
+            isDark ? '#43d4a6' : '#127a5d',
+            isDark ? '#17212b' : '#ffffff',
+          ],
+          'circle-stroke-color': [
+            'match',
+            ['get', 'role'],
+            ['origin', 'destination', 'transfer', 'next'],
+            isDark ? '#13181e' : '#ffffff',
+            'completed',
+            isDark ? '#1f2832' : '#eef1f3',
+            isDark ? '#4ec9a0' : '#127a5d',
+          ],
+          'circle-stroke-width': [
+            'match',
+            ['get', 'role'],
+            ['origin', 'destination', 'transfer', 'next'],
+            2.2,
+            1.6,
+          ],
+        },
+      },
+      {
+        id: 'active-route-stops-labels',
+        type: 'symbol',
+        source: 'active-route-stops',
+        filter: [
+          'any',
+          ['in', ['get', 'role'], ['literal', ['origin', 'destination', 'transfer', 'next']]],
+          ['>=', ['zoom'], 13.6],
+        ],
+        layout: {
+          'text-field': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            ['concat', 'Start · ', ['get', 'name']],
+            'destination',
+            ['concat', 'End · ', ['get', 'name']],
+            'transfer',
+            ['concat', 'Change · ', ['get', 'name']],
+            'next',
+            ['concat', 'Next · ', ['get', 'name']],
+            ['get', 'name'],
+          ],
+          'text-font': [
+            'Montserrat SemiBold',
+            'Open Sans Bold',
+            'Noto Sans Regular',
+            'Noto Sans CJK JP Regular',
+          ],
+          'text-size': [
+            'match',
+            ['get', 'role'],
+            ['origin', 'destination', 'transfer', 'next'],
+            11.5,
+            10,
+          ],
+          'text-offset': [0, 1.35],
+          'text-anchor': 'top',
+          'text-optional': true,
+          'text-max-width': 13,
+          'symbol-sort-key': [
+            'match',
+            ['get', 'role'],
+            ['origin', 'destination'],
+            1,
+            'next',
+            2,
+            'transfer',
+            3,
+            'upcoming',
+            10,
+            20,
+          ],
+        },
+        paint: {
+          'text-color': [
+            'match',
+            ['get', 'role'],
+            'completed',
+            isDark ? '#6f7e8d' : '#7b8792',
+            isDark ? '#edf2f7' : '#1b2631',
+          ],
+          'text-halo-color': isDark ? 'rgba(19, 24, 30, 0.94)' : 'rgba(255, 254, 251, 0.96)',
+          'text-halo-width': 1.9,
         },
       },
       // Stops are background detail: they appear only once streets are readable.
@@ -274,30 +454,37 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
         source: 'stops',
         minzoom: 13.5,
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 13.5, 2.5, 17, 6],
-          'circle-color': isDark ? '#13241e' : '#fffdf9',
-          'circle-stroke-color': isDark ? '#4fc49c' : '#558d77',
-          'circle-stroke-width': 1.4,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 13.5, 2.4, 17, 5.6],
+          'circle-color': isDark ? '#17212b' : '#ffffff',
+          'circle-stroke-color': isDark ? '#4ec9a0' : '#1b7a5e',
+          'circle-stroke-width': 1.5,
         },
       },
       {
         id: 'stop-labels',
         type: 'symbol',
         source: 'stops',
-        minzoom: 14.2,
+        minzoom: 14.3,
         maxzoom: 19,
         layout: {
           'text-field': ['get', 'stopName'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 14.2, 9, 16.5, 11],
+          'text-font': [
+            'Montserrat Medium',
+            'Open Sans Regular',
+            'Noto Sans Regular',
+            'Noto Sans CJK JP Regular',
+          ],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 14.3, 9.5, 16.5, 11],
           'text-offset': [0, 1.15],
           'text-anchor': 'top',
           'text-optional': true,
           'text-max-width': 10,
+          'text-padding': 4,
         },
         paint: {
-          'text-color': isDark ? '#cde5da' : '#345447',
-          'text-halo-color': isDark ? '#0e1714' : '#fffdf9',
-          'text-halo-width': 1.4,
+          'text-color': isDark ? '#cbd8e2' : '#2f473e',
+          'text-halo-color': isDark ? 'rgba(19, 24, 30, 0.92)' : 'rgba(255, 254, 251, 0.94)',
+          'text-halo-width': 1.6,
         },
       },
       {
@@ -310,7 +497,13 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
           'icon-text-fit': 'both',
           'icon-allow-overlap': true,
           'text-field': ['get', 'point_count_abbreviated'],
-          'text-size': ['step', ['get', 'point_count'], 12, 25, 13, 75, 15],
+          'text-font': [
+            'Montserrat SemiBold',
+            'Open Sans Bold',
+            'Noto Sans Regular',
+            'Noto Sans CJK JP Regular',
+          ],
+          'text-size': ['step', ['get', 'point_count'], 11, 25, 12, 100, 12.5],
           'text-allow-overlap': true,
           'symbol-sort-key': ['get', 'point_count'],
         },
@@ -322,10 +515,10 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
         source: 'route-vehicles',
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 12, 15, 20, 18, 27],
-          'circle-color': isDark ? '#28c495' : '#168567',
-          'circle-opacity': 0.24,
-          'circle-stroke-color': isDark ? '#28c495' : '#168567',
-          'circle-stroke-width': 2,
+          'circle-color': isDark ? '#2cc898' : '#127a5d',
+          'circle-opacity': 0.22,
+          'circle-stroke-color': isDark ? '#2cc898' : '#127a5d',
+          'circle-stroke-width': 1.8,
         },
       },
       {
@@ -333,11 +526,11 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
         type: 'circle',
         source: 'user-location',
         paint: {
-          'circle-radius': 13,
-          'circle-color': '#2e79d4',
-          'circle-opacity': 0.13,
+          'circle-radius': 14,
+          'circle-color': '#2b7de9',
+          'circle-opacity': 0.16,
           'circle-stroke-width': 1,
-          'circle-stroke-color': '#2e79d4',
+          'circle-stroke-color': 'rgba(43, 125, 233, 0.45)',
         },
       },
       {
@@ -345,9 +538,9 @@ function withAppLayers(style: StyleSpecification, isDark: boolean): StyleSpecifi
         type: 'circle',
         source: 'user-location',
         paint: {
-          'circle-radius': 5,
-          'circle-color': '#2e79d4',
-          'circle-stroke-width': 2,
+          'circle-radius': 5.5,
+          'circle-color': '#2b7de9',
+          'circle-stroke-width': 2.2,
           'circle-stroke-color': '#ffffff',
         },
       },
@@ -471,36 +664,36 @@ function createBusClusterBadge(isDark: boolean): {
 
   context.scale(pixelRatio, pixelRatio)
 
-  // Solid pill (43x22) centered vertically at y=14
-  const pillColor = isDark ? '#1e8a68' : '#168567'
+  // Refined Apple Maps-inspired pill (42x21) centered vertically at y=14
+  const pillColor = isDark ? '#1a7f63' : '#136e55'
   context.save()
-  context.shadowColor = isDark ? 'rgba(0, 0, 0, 0.52)' : 'rgba(17, 46, 35, 0.3)'
-  context.shadowBlur = 2.6
-  context.shadowOffsetY = 1.1
-  roundedRectPath(context, 2.5, 3, 43, 22, 11)
+  context.shadowColor = isDark ? 'rgba(0, 0, 0, 0.48)' : 'rgba(15, 32, 26, 0.22)'
+  context.shadowBlur = 3.2
+  context.shadowOffsetY = 1.2
+  roundedRectPath(context, 3, 3.5, 42, 21, 10.5)
   context.fillStyle = pillColor
   context.fill()
   context.restore()
 
-  roundedRectPath(context, 2.5, 3, 43, 22, 11)
-  context.lineWidth = 1.6
-  context.strokeStyle = isDark ? '#0e1714' : '#fffdf9'
+  roundedRectPath(context, 3, 3.5, 42, 21, 10.5)
+  context.lineWidth = 1.4
+  context.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.92)'
   context.stroke()
 
-  // Front of a bus: mirrors, body, windscreen, headlights and wheels
-  context.fillStyle = '#ffffff'
-  context.fillRect(8.4, 11.2, 1.4, 3.4)
-  context.fillRect(21.2, 11.2, 1.4, 3.4)
-  context.fillRect(11.4, 18.6, 2.2, 2)
-  context.fillRect(17.4, 18.6, 2.2, 2)
-  roundedRectPath(context, 10.5, 7.6, 10, 11.6, 2)
+  // Crisp compact bus glyph
+  context.fillStyle = 'rgba(255, 255, 255, 0.96)'
+  context.fillRect(8.8, 11.4, 1.2, 3)
+  context.fillRect(20.8, 11.4, 1.2, 3)
+  context.fillRect(11.6, 18.4, 2, 1.8)
+  context.fillRect(17.2, 18.4, 2, 1.8)
+  roundedRectPath(context, 10.6, 8, 9.6, 11, 2)
   context.fill()
   context.fillStyle = pillColor
-  roundedRectPath(context, 12, 9.8, 7, 4.4, 0.7)
+  roundedRectPath(context, 12.1, 10, 6.6, 4.1, 0.7)
   context.fill()
   context.beginPath()
-  context.arc(12.9, 16.6, 0.85, 0, Math.PI * 2)
-  context.arc(18.1, 16.6, 0.85, 0, Math.PI * 2)
+  context.arc(13, 16.4, 0.78, 0, Math.PI * 2)
+  context.arc(17.8, 16.4, 0.78, 0, Math.PI * 2)
   context.fill()
 
   return {
@@ -575,6 +768,13 @@ export function MapCanvas({
   sidebarCollapsed,
   mapTheme,
   followVehicleId,
+  selectedVehicleId,
+  activeRouteStops,
+  pickTarget = '',
+  onPickLocation,
+  onCancelPick,
+  followingLabel,
+  onExitFollow,
   ride,
   mapTimestamp,
   onBusTelemetry,
@@ -587,7 +787,11 @@ export function MapCanvas({
   const viewRef = useRef<
     { center: [number, number]; zoom: number; bearing: number; pitch: number } | undefined
   >(undefined)
-  const callbacks = useRef({ onStop, onVehicle, onBusTelemetry, onBoundsChange })
+  const callbacks = useRef({ onStop, onVehicle, onBusTelemetry, onBoundsChange, onPickLocation })
+  const pickTargetRef = useRef(pickTarget)
+  pickTargetRef.current = pickTarget
+  const followVehicleIdRef = useRef(followVehicleId)
+  followVehicleIdRef.current = followVehicleId
   const modeRef = useRef<TransportMode>(mode)
   const metroCallbacksRef = useRef({
     onSelectLine: metro?.onSelectLine,
@@ -656,6 +860,41 @@ export function MapCanvas({
   const isRiding = Boolean(ride || (mode === 'metro' && metro?.ride))
   const [ready, setReady] = useState(false)
   const [mapInitError, setMapInitError] = useState(false)
+  const [mapPreset, setMapPreset] = useState<MapLayerPreset>(() => {
+    try {
+      const saved = localStorage.getItem('namma-radar-map-preset')
+      if (saved === 'explore' || saved === 'transit' || saved === 'satellite') {
+        if (saved === 'satellite' && !SATELLITE_TILES) return 'explore'
+        return saved
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'explore'
+  })
+  const [show3DBuildings, setShow3DBuildings] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('namma-radar-3d-buildings') !== 'false'
+    } catch {
+      return true
+    }
+  })
+  const [showMapLabels, setShowMapLabels] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('namma-radar-map-labels') !== 'false'
+    } catch {
+      return true
+    }
+  })
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [mapBearing, setMapBearing] = useState(0)
+  const [is3DPitched, setIs3DPitched] = useState(false)
+  const mapOptionsRef = useRef<Omit<CartographicOptions, 'isDark'>>({
+    preset: mapPreset,
+    show3DBuildings,
+    showLabels: showMapLabels,
+  })
+  mapOptionsRef.current = { preset: mapPreset, show3DBuildings, showLabels: showMapLabels }
   const [rideLayerState, setRideLayerState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     'idle',
   )
@@ -732,7 +971,7 @@ export function MapCanvas({
   }
   // A ride started from a shared link can begin before the bus routes are loaded
   describeBusRef.current = describeBus
-  callbacks.current = { onStop, onVehicle, onBusTelemetry, onBoundsChange }
+  callbacks.current = { onStop, onVehicle, onBusTelemetry, onBoundsChange, onPickLocation }
   modeRef.current = mode
   metroCallbacksRef.current = {
     onSelectLine: metro?.onSelectLine,
@@ -751,7 +990,7 @@ export function MapCanvas({
   metroFleetRecordsRef.current = metro?.fleetTrains ?? []
   vehiclesRef.current = vehicles
   rideRef.current = ride
-  trackedVehicleIdRef.current = ride?.vehicleId ?? followVehicleId
+  trackedVehicleIdRef.current = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
   highlightRouteRef.current = highlightRouteId
   mapTimestampRef.current = mapTimestamp
   christmasModeRef.current = Boolean(christmasMode)
@@ -779,7 +1018,8 @@ export function MapCanvas({
         cooperativeGestures: false,
         // CARTO's published styles are known to be valid; checking them delays the first map frame
         validateStyle: false,
-        transformStyle: (_, style) => withAppLayers(style, mapTheme === 'dark'),
+        transformStyle: (_, style) =>
+          withAppLayers(style, { isDark: mapTheme === 'dark', ...mapOptionsRef.current }),
       })
     } catch (error) {
       console.warn('Map WebGL initialization failed:', error)
@@ -803,8 +1043,25 @@ export function MapCanvas({
     map.touchZoomRotate.enable()
     map.dragRotate.enable()
     map.doubleClickZoom.enable()
+    let lastBearing = 0
+    let lastPitched = false
+    const syncOrientation = () => {
+      const bearing = map.getBearing()
+      const pitched = map.getPitch() > 12
+      if (Math.abs(bearing - lastBearing) > 0.6) {
+        lastBearing = bearing
+        setMapBearing(bearing)
+      }
+      if (pitched !== lastPitched) {
+        lastPitched = pitched
+        setIs3DPitched(pitched)
+      }
+    }
+    map.on('rotate', syncOrientation)
+    map.on('pitch', syncOrientation)
     map.on('moveend', () => {
       const center = map.getCenter()
+      syncOrientation()
       viewRef.current = {
         center: [center.lng, center.lat],
         zoom: map.getZoom(),
@@ -975,8 +1232,27 @@ export function MapCanvas({
       })
       map.on('click', 'stop-dots', (event) => {
         if (modeRef.current !== 'bmtc') return
+        if (pickTargetRef.current) {
+          const coords = (event.features?.[0]?.geometry as Point | undefined)?.coordinates
+          if (coords) callbacks.current.onPickLocation?.({ lat: coords[1]!, lon: coords[0]! })
+          return
+        }
         const stopId = String(event.features?.[0]?.properties?.stopId ?? '')
         if (stopId) callbacks.current.onStop(stopId)
+      })
+      map.on('click', 'active-route-stops-dots', (event) => {
+        if (modeRef.current !== 'bmtc') return
+        const stopId = String(event.features?.[0]?.properties?.stopId ?? '')
+        if (pickTargetRef.current) {
+          const coords = (event.features?.[0]?.geometry as Point | undefined)?.coordinates
+          if (coords) callbacks.current.onPickLocation?.({ lat: coords[1]!, lon: coords[0]! })
+          return
+        }
+        if (stopId) callbacks.current.onStop(stopId)
+      })
+      map.on('click', (event) => {
+        if (modeRef.current !== 'bmtc' || !pickTargetRef.current) return
+        callbacks.current.onPickLocation?.({ lat: event.lngLat.lat, lon: event.lngLat.lng })
       })
       const expandVehicleCluster = (event: maplibregl.MapLayerMouseEvent) => {
         if (modeRef.current !== 'bmtc') return
@@ -1177,6 +1453,27 @@ export function MapCanvas({
     }
   }, [ready, isRiding])
 
+  // Apply Explore / Transit / Satellite, 3D Buildings, and Label toggles live without recreating the map
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map || loadedMapRef.current !== map || isRiding) return
+    const isDark = mapTheme === 'dark'
+    applyCartographicOptions(map, {
+      isDark,
+      preset: mapPreset,
+      show3DBuildings,
+      showLabels: showMapLabels,
+    })
+    // Avoid duplicating Metro station names in Metro mode
+    if (map.getLayer(MAP_POI_TRANSIT_LAYER_ID)) {
+      map.setLayoutProperty(
+        MAP_POI_TRANSIT_LAYER_ID,
+        'visibility',
+        showMapLabels && mode !== 'metro' ? 'visible' : 'none',
+      )
+    }
+  }, [isRiding, mapPreset, mapTheme, mode, ready, show3DBuildings, showMapLabels])
+
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || !isRiding) return
@@ -1195,6 +1492,13 @@ export function MapCanvas({
         ? []
         : nativeBuildings.map((id) => ({ id, opacity: map.getPaintProperty(id, 'fill-opacity') }))
     for (const { id } of hiddenBuildings) map.setPaintProperty(id, 'fill-opacity', 0)
+    const had3DBuildings =
+      activeRideCamera !== 'map' &&
+      map.getLayer(MAP_BUILDING_3D_LAYER_ID) &&
+      map.getLayoutProperty(MAP_BUILDING_3D_LAYER_ID, 'visibility') !== 'none'
+    if (had3DBuildings) {
+      map.setLayoutProperty(MAP_BUILDING_3D_LAYER_ID, 'visibility', 'none')
+    }
 
     if (!map.getLayer('ride-atmosphere-veil')) {
       map.addLayer(
@@ -1262,7 +1566,9 @@ export function MapCanvas({
     return () => {
       if (mapRef.current === map) {
         try {
-          map.setSky(undefined as never)
+          const isDark = mapTheme === 'dark'
+          map.setSky(getCartographicSky(isDark, mapOptionsRef.current.preset))
+          map.setLight(getCartographicLight(isDark))
         } catch {
           // Ignore if style already disposed
         }
@@ -1279,6 +1585,13 @@ export function MapCanvas({
           if (!map.getLayer(id)) continue
           try {
             map.setPaintProperty(id, 'fill-opacity', opacity as never)
+          } catch {
+            // Ignore if style disposed
+          }
+        }
+        if (had3DBuildings && map.getLayer(MAP_BUILDING_3D_LAYER_ID)) {
+          try {
+            map.setLayoutProperty(MAP_BUILDING_3D_LAYER_ID, 'visibility', 'visible')
           } catch {
             // Ignore if style disposed
           }
@@ -1859,7 +2172,8 @@ export function MapCanvas({
 
   useEffect(() => {
     const map = mapRef.current
-    const bmtcId = ride?.vehicleId ?? followVehicleId
+    const bmtcId = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
+    const bmtcCameraActive = Boolean(ride?.vehicleId || followVehicleId)
     const metroJourneyId = metro?.selectedJourney?.id ?? ''
     const hasJourneyTracking = Boolean(
       (metro?.followActive || (metro?.ride && !metro?.fleetRideActive)) && metroJourneyId,
@@ -2195,6 +2509,8 @@ export function MapCanvas({
             typeof trip === 'object' ? trip.pattern.id : undefined,
           )
         }
+        // Only move the camera when actively following or riding; selecting a bus just streams telemetry
+        if (!bmtcCameraActive) return
         camera = rideRef.current?.vehicleId === bmtcId ? rideRef.current.camera : undefined
         point = camera && camera !== 'map' ? sharedCityStreets().inLane(bmtcId, pose, now) : pose
         windowSide = rideRef.current?.windowSide ?? 'right'
@@ -2383,6 +2699,7 @@ export function MapCanvas({
     ride?.camera,
     ride?.vehicleId,
     ride?.windowSide,
+    selectedVehicleId,
   ])
 
   useEffect(() => {
@@ -2728,11 +3045,11 @@ export function MapCanvas({
       performance.now(),
       mapTimestampRef.current === null || mapTimestampRef.current === undefined ? undefined : 1.25,
     )
-    const trackedId = ride?.vehicleId ?? followVehicleId
+    const trackedId = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
     const trackedVehicle = vehicles.find((vehicle) => vehicle.id === trackedId)
     if (trackedId && trackedVehicle)
       lastTrackedVehicleRef.current = { id: trackedId, vehicle: trackedVehicle }
-  }, [followVehicleId, ready, ride?.vehicleId, vehicles])
+  }, [followVehicleId, ready, ride?.vehicleId, selectedVehicleId, vehicles])
 
   useEffect(() => {
     if (!ready) return
@@ -2911,7 +3228,7 @@ export function MapCanvas({
         },
       ],
     })
-    if (rideRef.current) return
+    if (rideRef.current || followVehicleIdRef.current) return
     const bounds = new maplibregl.LngLatBounds()
     for (const point of line) bounds.extend(point)
     mapRef.current.fitBounds(bounds, {
@@ -2920,6 +3237,34 @@ export function MapCanvas({
       duration: 800,
     })
   }, [line, mode, ready, sidebarCollapsed])
+
+  // Render active route stop markers (origin, destination, transfer, completed, next, upcoming)
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    const source = mapRef.current.getSource('active-route-stops') as GeoJSONSource | undefined
+    if (mode !== 'bmtc' || !activeRouteStops?.length) {
+      source?.setData(empty)
+      return
+    }
+    source?.setData({
+      type: 'FeatureCollection',
+      features: activeRouteStops.map((stop) => ({
+        type: 'Feature',
+        id: stop.id,
+        geometry: { type: 'Point', coordinates: [stop.lon, stop.lat] },
+        properties: { stopId: stop.id, name: stop.name, role: stop.role },
+      })),
+    })
+  }, [activeRouteStops, mode, ready])
+
+  // Crosshair cursor when selecting a trip origin or destination on the map
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    mapRef.current.getCanvas().style.cursor = pickTarget ? 'crosshair' : ''
+    return () => {
+      if (mapRef.current) mapRef.current.getCanvas().style.cursor = ''
+    }
+  }, [pickTarget, ready])
 
   useEffect(() => {
     if (!ready || !mapRef.current || mode !== 'bmtc' || !focusedStop) return
@@ -3048,6 +3393,32 @@ export function MapCanvas({
           available in the panel.
         </div>
       )}
+      {mode === 'bmtc' && pickTarget && (
+        <div className="map-pick-banner" role="status">
+          <span>
+            Click any stop or point on the map to set{' '}
+            <strong>{pickTarget === 'origin' ? 'starting point' : 'destination'}</strong>
+          </span>
+          {onCancelPick && (
+            <button type="button" onClick={onCancelPick}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+      {mode === 'bmtc' && followVehicleId && !ride && (
+        <div className="map-follow-banner" role="status">
+          <span className="map-follow-dot" aria-hidden="true" />
+          <span>
+            Following <strong>{followingLabel || 'bus'}</strong>
+          </span>
+          {onExitFollow && (
+            <button type="button" onClick={onExitFollow}>
+              Exit follow
+            </button>
+          )}
+        </div>
+      )}
       {isRiding && rideLayerState === 'loading' && (
         <div className="ride-model-status" role="status">
           {mode === 'metro' ? 'Loading 3D Metro…' : 'Loading 3D bus…'}
@@ -3096,6 +3467,80 @@ export function MapCanvas({
       )}
       <div className="map-control-rail" role="toolbar" aria-label="Map controls">
         <div className="map-control-group">
+          <MapLayersPopover
+            open={layersOpen}
+            onOpenChange={setLayersOpen}
+            preset={mapPreset}
+            satelliteAvailable={Boolean(SATELLITE_TILES)}
+            show3DBuildings={show3DBuildings}
+            showLabels={showMapLabels}
+            onPresetChange={(next) => {
+              setMapPreset(next)
+              try {
+                localStorage.setItem('namma-radar-map-preset', next)
+              } catch {
+                // Ignore storage errors
+              }
+            }}
+            onToggle3DBuildings={() => {
+              setShow3DBuildings((prev) => {
+                const next = !prev
+                try {
+                  localStorage.setItem('namma-radar-3d-buildings', String(next))
+                } catch {
+                  // Ignore storage errors
+                }
+                return next
+              })
+            }}
+            onToggleLabels={() => {
+              setShowMapLabels((prev) => {
+                const next = !prev
+                try {
+                  localStorage.setItem('namma-radar-map-labels', String(next))
+                } catch {
+                  // Ignore storage errors
+                }
+                return next
+              })
+            }}
+            trigger={
+              <Button
+                variant="outline"
+                size="icon"
+                className={`map-control-button${layersOpen ? ' is-active' : ''}`}
+                aria-label="Map layers"
+                title="Map layers"
+              >
+                <Layers size={18} strokeWidth={1.9} />
+              </Button>
+            }
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            className={`map-control-button map-dimension-button${is3DPitched ? ' is-active' : ''}`}
+            onClick={() => {
+              const map = mapRef.current
+              if (!map) return
+              if (map.getPitch() > 12) {
+                map.easeTo({ pitch: 0, duration: 520 })
+              } else {
+                map.easeTo({
+                  pitch: 52,
+                  zoom: Math.max(map.getZoom(), 15),
+                  duration: 620,
+                })
+              }
+            }}
+            aria-label={is3DPitched ? 'Switch to 2D map view' : 'Switch to 3D map view'}
+            aria-pressed={is3DPitched}
+            title={is3DPitched ? 'Switch to 2D' : 'Switch to 3D'}
+          >
+            <span className="map-dimension-label">{is3DPitched ? '2D' : '3D'}</span>
+          </Button>
+        </div>
+        <div className="map-control-group">
           <Button
             variant="outline"
             size="icon"
@@ -3104,17 +3549,30 @@ export function MapCanvas({
             aria-label="Show my location on the map"
             title="My location"
           >
-            <LocateFixed />
+            <LocateFixed size={18} strokeWidth={1.9} />
           </Button>
           <Button
             variant="outline"
             size="icon"
             className="map-control-button"
-            onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 250 })}
+            onClick={() => mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 420 })}
             aria-label="Reset map orientation to north"
             title="Face north"
           >
-            <Compass />
+            <span
+              className="map-compass-dial"
+              style={{ transform: `rotate(${-mapBearing}deg)` }}
+            >
+              {Math.abs(mapBearing) > 2 ? (
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M10 2.5L12.6 10H7.4L10 2.5Z" fill="#d94545" />
+                  <path d="M10 17.5L7.4 10H12.6L10 17.5Z" fill="currentColor" opacity="0.55" />
+                  <circle cx="10" cy="10" r="1.2" fill="currentColor" />
+                </svg>
+              ) : (
+                <Compass size={18} strokeWidth={1.9} />
+              )}
+            </span>
           </Button>
           <Button
             variant="outline"
@@ -3134,11 +3592,11 @@ export function MapCanvas({
                   map.fitBounds(metroBounds, {
                     padding: mapPadding(map, sidebarCollapsed),
                     maxZoom: 12.8,
-                    duration: 450,
+                    duration: 500,
                   })
                   return
                 }
-                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, duration: 450 })
+                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, pitch: 0, duration: 500 })
                 return
               }
               const bounds = new maplibregl.LngLatBounds()
@@ -3147,16 +3605,16 @@ export function MapCanvas({
                 map.fitBounds(bounds, {
                   padding: mapPadding(map, sidebarCollapsed),
                   maxZoom: 14,
-                  duration: 450,
+                  duration: 500,
                 })
               } else {
-                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, duration: 450 })
+                map.easeTo({ center: [77.5946, 12.9716], zoom: 11, bearing: 0, pitch: 0, duration: 500 })
               }
             }}
             aria-label={mode === 'metro' ? 'Show Metro network' : 'Show all buses'}
             title={mode === 'metro' ? 'Show Metro network' : 'Show all buses'}
           >
-            <House />
+            <House size={18} strokeWidth={1.9} />
           </Button>
         </div>
         <div className="map-control-group map-zoom-group">
@@ -3168,7 +3626,7 @@ export function MapCanvas({
             aria-label="Zoom in"
             title="Zoom in"
           >
-            <Plus />
+            <Plus size={18} strokeWidth={2} />
           </Button>
           <Button
             variant="outline"
@@ -3178,7 +3636,7 @@ export function MapCanvas({
             aria-label="Zoom out"
             title="Zoom out"
           >
-            <Minus />
+            <Minus size={18} strokeWidth={2} />
           </Button>
         </div>
       </div>

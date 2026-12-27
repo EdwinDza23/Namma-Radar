@@ -90,6 +90,248 @@ export function closestPattern(patterns: Pattern[], stops: Map<string, Stop>, ve
   return best
 }
 
+export type BusFreshness = 'live' | 'delayed' | 'stale'
+
+export type BusTripStatus =
+  | 'on_route'
+  | 'approaching'
+  | 'at_stop'
+  | 'off_route'
+  | 'completed'
+
+export type BusStopProgressState = 'completed' | 'next' | 'upcoming'
+
+export type BusStopProgress = {
+  stop: Stop
+  index: number
+  state: BusStopProgressState
+  distanceFromBusMeters?: number
+  /** Only populated when the bus is actively moving with fresh live telemetry. */
+  etaMinutes?: number
+}
+
+export type BusTripProgress = {
+  status: BusTripStatus
+  freshness: BusFreshness
+  ageSeconds: number
+  progressPercent: number
+  distanceTraveledMeters: number
+  remainingDistanceMeters: number
+  totalDistanceMeters: number
+  originStop?: Stop
+  destinationStop?: Stop
+  nearestStop?: Stop
+  nearestStopDistanceMeters?: number
+  nextStop?: Stop
+  nextStopDistanceMeters?: number
+  /** Only populated when freshness is not stale and speed is reliable (> 1.5 m/s). */
+  nextStopEtaMinutes?: number
+  /** Measured/interpolated speed in km/h when reliable (> 0.5 km/h). */
+  speedKmh?: number
+  heading?: number
+  /** True when vehicle timestamp is fresh (<= 60s). */
+  isFreshLive: boolean
+  stopStates: BusStopProgress[]
+  completedCount: number
+}
+
+const FRESH_LIVE_MAX_SEC = 60
+const DELAYED_MAX_SEC = 150
+const OFF_ROUTE_THRESHOLD_METERS = 350
+const AT_STOP_THRESHOLD_METERS = 55
+const APPROACHING_STOP_METERS = 250
+/** Minimum speed (m/s) required to compute a truthful short-horizon ETA (~5.4 km/h). */
+const MIN_ETA_SPEED_MPS = 1.5
+/** Typical Bengaluru BMTC urban effective speed bounds for ETA smoothing (m/s). */
+const MAX_ETA_SPEED_MPS = 11.5
+
+export function classifyBusFreshness(ageSeconds: number): BusFreshness {
+  if (ageSeconds <= FRESH_LIVE_MAX_SEC) return 'live'
+  if (ageSeconds <= DELAYED_MAX_SEC) return 'delayed'
+  return 'stale'
+}
+
+/**
+ * Computes truthful, real-time journey progress along a GTFS pattern and road shape.
+ * Never fabricates ETAs when data is stale, the bus is off-route, or speed is unavailable.
+ */
+export function computeBusTripProgress(
+  pattern: Pattern | undefined,
+  route: [number, number][] | undefined,
+  stops: Map<string, Stop>,
+  vehicle: Vehicle | undefined,
+  options: {
+    nowSec?: number
+    liveSpeedMps?: number
+    liveHeading?: number
+  } = {},
+): BusTripProgress | undefined {
+  if (!pattern || !vehicle) return undefined
+  const orderedStops = pattern.stopIds
+    .map((stopId) => stops.get(stopId))
+    .filter((stop): stop is Stop => Boolean(stop))
+  if (orderedStops.length === 0) return undefined
+
+  const nowSec = options.nowSec ?? Date.now() / 1000
+  const ageSeconds = Math.max(0, nowSec - vehicle.timestamp)
+  const freshness = classifyBusFreshness(ageSeconds)
+  const isFreshLive = freshness === 'live'
+
+  const stopCoords = orderedStops.map((stop) => [stop.lon, stop.lat] as [number, number])
+  const path = route && route.length >= 2 ? route : stopCoords
+  if (path.length < 2) return undefined
+
+  const metrics = pathMetrics(path)
+  const totalDistanceMeters = metrics.lengths.at(-1) ?? 0
+  const busPos = project(path, vehicle)
+  if (!busPos) return undefined
+
+  // Compute each stop's chainage monotonically along the route path so loops stay ordered
+  const stopChainages: number[] = []
+  let prevChainage = 0
+  for (let i = 0; i < orderedStops.length; i++) {
+    const stop = orderedStops[i]!
+    const stopX = EARTH_RADIUS * metrics.cosine * radians(stop.lon)
+    const stopY = EARTH_RADIUS * radians(stop.lat)
+    let bestDist = Infinity
+    let bestCh = prevChainage
+    for (let s = 0; s < metrics.points.length - 1; s++) {
+      const start = metrics.points[s]!
+      const end = metrics.points[s + 1]!
+      const segStartCh = metrics.lengths[s]!
+      const dx = end.x - start.x
+      const dy = end.y - start.y
+      const sq = dx * dx + dy * dy
+      const segLen = Math.sqrt(sq)
+      if (segStartCh + segLen < prevChainage - 40) continue
+      const free = sq ? (stopX - start.x) * dx + (stopY - start.y) * dy : 0
+      const t = sq ? Math.max(0, Math.min(1, free / sq)) : 0
+      const ch = segStartCh + t * segLen
+      if (ch < prevChainage - 15) continue
+      const d = Math.hypot(stopX - start.x - dx * t, stopY - start.y - dy * t)
+      if (d < bestDist) {
+        bestDist = d
+        bestCh = ch
+      }
+    }
+    const monotonic = Math.max(prevChainage, bestCh)
+    stopChainages.push(monotonic)
+    prevChainage = monotonic
+  }
+
+  // Nearest stop by direct distance for "Current location" readout
+  let nearestStop: Stop | undefined
+  let nearestStopDistanceMeters = Infinity
+  for (const stop of orderedStops) {
+    const d = Math.hypot(
+      EARTH_RADIUS * metrics.cosine * radians(stop.lon - vehicle.lon),
+      EARTH_RADIUS * radians(stop.lat - vehicle.lat),
+    )
+    if (d < nearestStopDistanceMeters) {
+      nearestStopDistanceMeters = d
+      nearestStop = stop
+    }
+  }
+
+  // Reliable speed: prefer live interpolated speed only when positive & realistic, else GTFS-RT speed
+  const rawSpeed =
+    options.liveSpeedMps !== undefined && Number.isFinite(options.liveSpeedMps) && options.liveSpeedMps >= 0.4
+      ? options.liveSpeedMps
+      : vehicle.speed !== undefined && Number.isFinite(vehicle.speed) && vehicle.speed >= 0
+        ? vehicle.speed
+        : undefined
+  const speedKmh = rawSpeed !== undefined && rawSpeed >= 0.2 ? rawSpeed * 3.6 : undefined
+  const etaSpeedMps =
+    freshness !== 'stale' && rawSpeed !== undefined && rawSpeed >= MIN_ETA_SPEED_MPS
+      ? Math.min(MAX_ETA_SPEED_MPS, rawSpeed)
+      : undefined
+
+  const offRoute = busPos.distance > OFF_ROUTE_THRESHOLD_METERS
+  const distanceTraveledMeters = Math.max(0, Math.min(totalDistanceMeters, busPos.chainage))
+  const remainingDistanceMeters = Math.max(0, totalDistanceMeters - distanceTraveledMeters)
+  const progressPercent =
+    totalDistanceMeters > 0
+      ? Math.max(0, Math.min(100, (distanceTraveledMeters / totalDistanceMeters) * 100))
+      : 0
+
+  // Determine completed, next, and upcoming stops
+  let nextStopIndex = -1
+  if (!offRoute) {
+    for (let i = 0; i < orderedStops.length; i++) {
+      const ch = stopChainages[i]!
+      if (ch > distanceTraveledMeters + 25) {
+        nextStopIndex = i
+        break
+      }
+    }
+  }
+
+  let status: BusTripStatus = 'on_route'
+  if (offRoute) {
+    status = 'off_route'
+  } else if (nextStopIndex === -1) {
+    status = 'completed'
+  } else {
+    const nextDist = stopChainages[nextStopIndex]! - distanceTraveledMeters
+    if (nearestStopDistanceMeters <= AT_STOP_THRESHOLD_METERS) {
+      status = 'at_stop'
+    } else if (nextDist <= APPROACHING_STOP_METERS) {
+      status = 'approaching'
+    }
+  }
+
+  const stopStates: BusStopProgress[] = orderedStops.map((stop, index) => {
+    const ch = stopChainages[index]!
+    const state: BusStopProgressState = offRoute
+      ? 'upcoming'
+      : nextStopIndex === -1 || index < nextStopIndex
+        ? 'completed'
+        : index === nextStopIndex
+          ? 'next'
+          : 'upcoming'
+    const distAhead =
+      state === 'completed' || offRoute ? undefined : Math.max(0, ch - distanceTraveledMeters)
+    const etaMinutes =
+      distAhead !== undefined && etaSpeedMps !== undefined
+        ? Math.max(1, Math.round(distAhead / etaSpeedMps / 60))
+        : undefined
+    return {
+      stop,
+      index,
+      state,
+      ...(distAhead !== undefined ? { distanceFromBusMeters: distAhead } : {}),
+      ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+    }
+  })
+
+  const nextEntry = nextStopIndex >= 0 ? stopStates[nextStopIndex] : undefined
+  const completedCount = stopStates.filter((entry) => entry.state === 'completed').length
+
+  return {
+    status,
+    freshness,
+    ageSeconds,
+    progressPercent,
+    distanceTraveledMeters,
+    remainingDistanceMeters,
+    totalDistanceMeters,
+    originStop: orderedStops[0],
+    destinationStop: orderedStops.at(-1),
+    nearestStop,
+    nearestStopDistanceMeters: Number.isFinite(nearestStopDistanceMeters)
+      ? nearestStopDistanceMeters
+      : undefined,
+    nextStop: nextEntry?.stop,
+    nextStopDistanceMeters: nextEntry?.distanceFromBusMeters,
+    nextStopEtaMinutes: nextEntry?.etaMinutes,
+    speedKmh,
+    heading: options.liveHeading ?? vehicle.bearing ?? busPos.heading,
+    isFreshLive,
+    stopStates,
+    completedCount,
+  }
+}
+
 export function nextStopAlongRoute(
   pattern: Pattern | undefined,
   route: [number, number][] | undefined,

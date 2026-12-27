@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Info, X } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover'
 import { ToggleGroup, ToggleGroupItem } from '../../../components/ui/toggle-group'
 import {
   DEFAULT_METRO_FILTERS,
@@ -17,54 +18,14 @@ type Props = {
 
 export function MetroNetworkFilters({ lines, activeFilters, onFiltersChange }: Props) {
   const [legendOpen, setLegendOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
   const showsAll = activeFilters.length === METRO_NETWORK_FILTERS.length
-
-  useEffect(() => {
-    if (!legendOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLegendOpen(false)
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setLegendOpen(false)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [legendOpen])
 
   return (
     <div
-      ref={containerRef}
       className="metro-filter-shell"
       role="group"
       aria-label="Filter Metro lines by network status"
     >
-      {legendOpen && (
-        <div
-          className="metro-legend-popover"
-          role="region"
-          aria-label="Metro network status legend"
-        >
-          <div className="metro-legend-popover-head">
-            <strong>Network status legend</strong>
-            <button
-              type="button"
-              className="metro-legend-close"
-              onClick={() => setLegendOpen(false)}
-              aria-label="Close legend"
-            >
-              <X size={14} />
-            </button>
-          </div>
-          <MetroLegend compact />
-        </div>
-      )}
       <div className="service-filter metro-network-filter">
         <button
           type="button"
@@ -108,17 +69,41 @@ export function MetroNetworkFilters({ lines, activeFilters, onFiltersChange }: P
             })}
           </ToggleGroup>
         </div>
-        <button
-          type="button"
-          className={`metro-legend-trigger${legendOpen ? ' is-active' : ''}`}
-          onClick={() => setLegendOpen((open) => !open)}
-          aria-expanded={legendOpen}
-          aria-label="Toggle network status legend"
-          title="Network status legend"
-        >
-          <Info size={14} />
-          <span>Legend</span>
-        </button>
+        <Popover open={legendOpen} onOpenChange={setLegendOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className={`metro-legend-trigger${legendOpen ? ' is-active' : ''}`}
+              aria-label="Toggle network status legend"
+              title="Network status legend"
+            >
+              <Info size={14} />
+              <span>Legend</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            role="region"
+            side="top"
+            align="end"
+            sideOffset={10}
+            collisionPadding={12}
+            className="metro-legend-radix-popover"
+            aria-label="Metro network status legend"
+          >
+            <div className="metro-legend-popover-head">
+              <strong>Network status legend</strong>
+              <button
+                type="button"
+                className="metro-legend-close"
+                onClick={() => setLegendOpen(false)}
+                aria-label="Close legend"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <MetroLegend compact />
+          </PopoverContent>
+        </Popover>
       </div>
     </div>
   )

@@ -1,0 +1,340 @@
+import type { CSSProperties } from 'react'
+import {
+  AlertTriangle,
+  BusFront,
+  Check,
+  Clock3,
+  Compass,
+  Gauge,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  Route as RouteIcon,
+} from 'lucide-react'
+import type { Route, Stop, Vehicle } from '../../../types'
+import type { BusTripProgress } from '../../../routeProgress'
+import { ago, formatIstTime } from '../../../core/time'
+import { formatDistanceLabel } from '../bmtc-helpers'
+
+type Props = {
+  vehicle: Vehicle
+  route?: Route
+  progress?: BusTripProgress
+  clockMs: number
+  isFollowing: boolean
+  isLoadingRoute: boolean
+  onToggleFollow: () => void
+  onStartRide: () => void
+  onOpenRoute?: () => void
+  onOpenStop: (stop: Stop) => void
+}
+
+function compassLabel(degrees: number | undefined): string {
+  if (degrees === undefined || !Number.isFinite(degrees)) return '—'
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const
+  const index = Math.round((((degrees % 360) + 360) % 360) / 45) % 8
+  return `${Math.round(((degrees % 360) + 360) % 360)}° ${dirs[index]}`
+}
+
+export function BusDetailsPanel({
+  vehicle,
+  route,
+  progress,
+  clockMs,
+  isFollowing,
+  isLoadingRoute,
+  onToggleFollow,
+  onStartRide,
+  onOpenRoute,
+  onOpenStop,
+}: Props) {
+  const ageSec = Math.max(0, clockMs / 1000 - vehicle.timestamp)
+  const freshness =
+    progress?.freshness ?? (ageSec <= 60 ? 'live' : ageSec <= 150 ? 'delayed' : 'stale')
+  const freshnessLabel =
+    freshness === 'live'
+      ? 'LIVE VEHICLE'
+      : freshness === 'delayed'
+        ? 'DELAYED UPDATE'
+        : 'STALE POSITION'
+  const routeColor = `#${route?.color || '136e55'}`
+  const roundedPct = Math.round(progress?.progressPercent ?? 0)
+  const totalStops = progress?.stopStates.length ?? 0
+  const stopNumber =
+    progress?.nextStop && totalStops > 0
+      ? Math.min(totalStops, progress.completedCount + 1)
+      : progress?.status === 'completed'
+        ? totalStops
+        : 0
+
+  return (
+    <section
+      className="bus-detail-card"
+      style={{ '--bus-accent': routeColor } as CSSProperties}
+      aria-label={`Live details for bus ${route?.number ?? vehicle.id}`}
+    >
+      {/* Header identity + freshness */}
+      <header className="bus-detail-head">
+        <div className="bus-detail-title-row">
+          <span className="bus-detail-badge" aria-hidden="true">
+            {route?.number ?? 'BUS'}
+          </span>
+          <div className="bus-detail-title-copy">
+            <span className={`bus-freshness-pill is-${freshness}`}>
+              <span className="bus-freshness-dot" aria-hidden="true" />
+              <span>{freshnessLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>{ago(ageSec)}</span>
+            </span>
+            <h1>{route?.number ? `Route ${route.number}` : 'BMTC Bus'}</h1>
+          </div>
+        </div>
+        <p className="bus-detail-corridor">
+          {progress?.originStop && progress?.destinationStop ? (
+            <>
+              <span>{progress.originStop.name}</span>
+              <span className="bus-corridor-arrow" aria-hidden="true">
+                →
+              </span>
+              <span>{progress.destinationStop.name}</span>
+            </>
+          ) : (
+            route?.name || 'Live position from GTFS-Realtime feed'
+          )}
+        </p>
+        <div className="bus-detail-meta-ids">
+          <span>Vehicle {vehicle.id}</span>
+          <span aria-hidden="true">·</span>
+          <span>Route ID {vehicle.routeId}</span>
+        </div>
+      </header>
+
+      {/* Off-route or stale advisory */}
+      {progress?.status === 'off_route' && (
+        <div className="bus-advisory is-warn" role="status">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>Vehicle appears off the matched route shape (possible diversion or depot trip).</span>
+        </div>
+      )}
+      {freshness === 'stale' && (
+        <div className="bus-advisory" role="status">
+          <Clock3 size={14} aria-hidden="true" />
+          <span>
+            Last GPS report was {ago(ageSec)} at {formatIstTime(vehicle.timestamp * 1000)} IST. ETA is
+            paused until a fresh update arrives.
+          </span>
+        </div>
+      )}
+
+      {/* Next upcoming stop spotlight */}
+      {progress && (progress.nextStop || progress.status === 'completed') && (
+        <div className="bus-next-spotlight">
+          <div className="bus-next-copy">
+            <span className="bus-next-eyebrow">
+              {progress.status === 'completed'
+                ? 'END OF ROUTE'
+                : progress.status === 'at_stop'
+                  ? 'AT STOP'
+                  : progress.status === 'approaching'
+                    ? 'APPROACHING NEXT STOP'
+                    : 'NEXT STOP'}
+            </span>
+            <strong>
+              {progress.status === 'completed'
+                ? (progress.destinationStop?.name ?? 'Terminus')
+                : progress.nextStop?.name}
+            </strong>
+            <small>
+              {progress.status === 'completed' ? (
+                'Near final destination'
+              ) : (
+                <>
+                  {progress.nextStopDistanceMeters !== undefined
+                    ? `${formatDistanceLabel(progress.nextStopDistanceMeters)} ahead`
+                    : 'Distance updating'}
+                  {progress.nextStopEtaMinutes !== undefined
+                    ? ` · ~${progress.nextStopEtaMinutes} min est.`
+                    : freshness === 'stale'
+                      ? ' · ETA unavailable (stale)'
+                      : ' · ETA awaiting speed'}
+                </>
+              )}
+            </small>
+          </div>
+          {progress.nextStop && (
+            <button
+              type="button"
+              className="bus-next-open"
+              onClick={() => onOpenStop(progress.nextStop!)}
+              aria-label={`Inspect ${progress.nextStop.name}`}
+              title={`View ${progress.nextStop.name}`}
+            >
+              <MapPin size={16} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Journey progress bar */}
+      {progress && progress.status !== 'off_route' && totalStops > 0 && (
+        <div className="bus-progress-block">
+          <div className="bus-progress-meta">
+            <span>
+              Stop <strong>{stopNumber}</strong> of <strong>{totalStops}</strong>
+            </span>
+            <span>
+              {formatDistanceLabel(progress.distanceTraveledMeters)} /{' '}
+              {formatDistanceLabel(progress.totalDistanceMeters)} · {roundedPct}%
+            </span>
+          </div>
+          <div
+            className="bus-progress-track"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={roundedPct}
+            aria-label="Bus journey progress"
+          >
+            <div className="bus-progress-fill" style={{ width: `${Math.max(2, roundedPct)}%` }} />
+            <span
+              className="bus-progress-thumb"
+              style={{ left: `${Math.max(2, Math.min(98, roundedPct))}%` }}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Current location & telemetry grid */}
+      <div className="bus-telemetry-grid">
+        <div className="bus-telemetry-cell">
+          <Navigation size={13} aria-hidden="true" />
+          <div>
+            <span>Current area</span>
+            <strong>
+              {progress?.nearestStop
+                ? progress.nearestStop.name
+                : `${vehicle.lat.toFixed(4)}, ${vehicle.lon.toFixed(4)}`}
+            </strong>
+          </div>
+        </div>
+        <div className="bus-telemetry-cell">
+          <Gauge size={13} aria-hidden="true" />
+          <div>
+            <span>Speed</span>
+            <strong>
+              {progress?.speedKmh !== undefined
+                ? `${Math.round(progress.speedKmh)} km/h`
+                : 'Unavailable'}
+            </strong>
+          </div>
+        </div>
+        <div className="bus-telemetry-cell">
+          <Compass size={13} aria-hidden="true" />
+          <div>
+            <span>Heading</span>
+            <strong>{compassLabel(progress?.heading ?? vehicle.bearing)}</strong>
+          </div>
+        </div>
+        <div className="bus-telemetry-cell">
+          <Clock3 size={13} aria-hidden="true" />
+          <div>
+            <span>Updated (IST)</span>
+            <strong>{formatIstTime(vehicle.timestamp * 1000)}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary actions */}
+      <div className="bus-detail-actions">
+        <button
+          type="button"
+          className={`secondary-button${isFollowing ? ' is-active' : ''}`}
+          onClick={onToggleFollow}
+          aria-pressed={isFollowing}
+        >
+          <LocateFixed size={15} />
+          {isFollowing ? 'Stop following' : 'Follow bus'}
+        </button>
+        <button type="button" className="primary-button" onClick={onStartRide}>
+          <BusFront size={15} />
+          Ride in 3D
+        </button>
+      </div>
+      {onOpenRoute && (
+        <button type="button" className="bus-open-route-btn" onClick={onOpenRoute}>
+          <RouteIcon size={14} />
+          <span>View full route & schedule stops</span>
+        </button>
+      )}
+
+      {/* Complete ordered intermediate stop sequence */}
+      <div className="bus-stops-section">
+        <div className="stops-heading">
+          <span>Route stops ({totalStops || '…'})</span>
+          <small>
+            {isLoadingRoute
+              ? 'Loading road geometry…'
+              : progress
+                ? `${progress.completedCount} completed · ${Math.max(0, totalStops - progress.completedCount)} remaining`
+                : 'Waiting for route pattern'}
+          </small>
+        </div>
+
+        {progress && progress.stopStates.length > 0 ? (
+          <ol className="bus-stop-timeline">
+            {progress.stopStates.map(({ stop, index, state, distanceFromBusMeters, etaMinutes }) => {
+              const isOrigin = index === 0
+              const isDest = index === progress.stopStates.length - 1
+              return (
+                <li key={`${stop.id}-${index}`} className={`is-${state}`}>
+                  <button type="button" onClick={() => onOpenStop(stop)}>
+                    <span className={`bus-stop-node is-${state}${isOrigin ? ' is-origin' : ''}${isDest ? ' is-dest' : ''}`}>
+                      {state === 'completed' ? (
+                        <Check size={10} strokeWidth={2.8} aria-hidden="true" />
+                      ) : (
+                        <span className="bus-stop-inner-dot" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="bus-stop-copy">
+                      <strong>
+                        {stop.name}
+                        {isOrigin && <em className="bus-stop-tag">Start</em>}
+                        {isDest && <em className="bus-stop-tag is-end">End</em>}
+                      </strong>
+                      <small>
+                        {state === 'completed'
+                          ? 'Passed'
+                          : state === 'next'
+                            ? distanceFromBusMeters !== undefined
+                              ? `Next stop · ${formatDistanceLabel(distanceFromBusMeters)}${etaMinutes !== undefined ? ` (~${etaMinutes} min)` : ''}`
+                              : 'Next stop'
+                            : distanceFromBusMeters !== undefined
+                              ? `${formatDistanceLabel(distanceFromBusMeters)}${etaMinutes !== undefined ? ` · ~${etaMinutes} min` : ''}`
+                              : `Stop ${index + 1}`}
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        ) : (
+          <div className="empty-card">
+            <MapPin size={16} />
+            <span>
+              {isLoadingRoute
+                ? 'Loading stops for this route…'
+                : 'No stop sequence is matched to this vehicle yet.'}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <p className="bus-honesty-note">
+        Positions come from GTFS-Realtime and are smoothly interpolated along GTFS road shapes
+        between updates. ETAs are distance-based estimates when fresh speed is available.
+      </p>
+    </section>
+  )
+}
