@@ -1,3 +1,12 @@
+import { getCityProviders, getDatasetPath } from '../../cities/config-service.ts'
+import { getDefaultCity } from '../../cities/index.ts'
+import type { City, CityId, DataProvider } from '../../core/models/index.ts'
+import {
+  DatasetUnavailableError,
+  loadCityDataset,
+  type CityLoaderContext,
+} from '../../core/transit/index.ts'
+import { cityCacheManager } from '../../data/cache.ts'
 import type { MetroInfrastructureSnapshot } from './metro-infrastructure.types.ts'
 import type {
   MetroLine,
@@ -62,28 +71,30 @@ export const METRO_NETWORK_FILTERS: {
 
 export const DEFAULT_METRO_FILTERS: MetroNetworkFilterCategory[] = ['OPERATIONAL']
 
-let cachedNetwork: MetroNetworkSnapshot | undefined
-let pendingNetwork: Promise<MetroNetworkSnapshot> | undefined
-let cachedShapes: MetroShapesMap | undefined
-let pendingShapes: Promise<MetroShapesMap> | undefined
-let cachedSchedules: MetroScheduleSnapshot | undefined
-let pendingSchedules: Promise<MetroScheduleSnapshot> | undefined
-let cachedPlannedNetwork: MetroPlannedNetworkSnapshot | undefined
-let pendingPlannedNetwork: Promise<MetroPlannedNetworkSnapshot> | undefined
-let cachedInfrastructure: MetroInfrastructureSnapshot | undefined
-let pendingInfrastructure: Promise<MetroInfrastructureSnapshot> | undefined
+export interface MetroLoaderOptions extends CityLoaderContext {
+  city?: City
+  provider?: DataProvider
+  sourceLabel?: string
+}
 
-export function clearMetroNetworkCache(): void {
-  cachedNetwork = undefined
-  pendingNetwork = undefined
-  cachedShapes = undefined
-  pendingShapes = undefined
-  cachedSchedules = undefined
-  pendingSchedules = undefined
-  cachedPlannedNetwork = undefined
-  pendingPlannedNetwork = undefined
-  cachedInfrastructure = undefined
-  pendingInfrastructure = undefined
+function resolveMetroProvider(
+  city: City,
+  kind: DataProvider['kind'],
+  explicit?: DataProvider,
+): DataProvider | undefined {
+  if (explicit) return explicit
+  return getCityProviders(city.id, { mode: 'metro', enabledOnly: true }).find(
+    (provider) => provider.kind === kind,
+  )
+}
+
+/**
+ * Clears cached Metro datasets for one city or across all cities.
+ * Backed by `CityCacheManager` so no global cross-city singletons remain.
+ */
+export function clearMetroNetworkCache(cityId?: CityId): void {
+  if (cityId) cityCacheManager.clearCity(cityId)
+  else cityCacheManager.clearAll()
 }
 
 export function getLineStatusMessage(status: MetroLineStatus): string {
@@ -440,7 +451,10 @@ export function validateMetroNetworkSnapshot(data: unknown): MetroNetworkSnapsho
   return candidate as MetroNetworkSnapshot
 }
 
-export function validateMetroPlannedSnapshot(data: unknown): MetroPlannedNetworkSnapshot {
+export function validateMetroPlannedSnapshot(
+  data: unknown,
+  defaultSource = 'Transit Agency',
+): MetroPlannedNetworkSnapshot {
   if (!data || typeof data !== 'object') {
     throw new Error('Metro planned network payload must be an object')
   }
@@ -450,7 +464,7 @@ export function validateMetroPlannedSnapshot(data: unknown): MetroPlannedNetwork
   }
   return {
     schema: 1,
-    source: typeof candidate.source === 'string' ? candidate.source : 'BMRCL Official',
+    source: typeof candidate.source === 'string' ? candidate.source : defaultSource,
     sourceUrl: typeof candidate.sourceUrl === 'string' ? candidate.sourceUrl : '',
     lastVerifiedAt: typeof candidate.lastVerifiedAt === 'string' ? candidate.lastVerifiedAt : '',
     lines: candidate.lines.map((line) => ({
@@ -485,103 +499,122 @@ export function validateMetroScheduleSnapshot(data: unknown): MetroScheduleSnaps
   return candidate as MetroScheduleSnapshot
 }
 
-async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, { signal })
-  if (!response.ok) {
-    throw new Error(`Metro data request failed (${response.status}): ${url}`)
-  }
-  return response.json()
-}
-
-export async function loadMetroNetwork(signal?: AbortSignal): Promise<MetroNetworkSnapshot> {
-  if (cachedNetwork) return cachedNetwork
-  if (!pendingNetwork || signal) {
-    const request = fetchJson('/data/metro/network.json', signal)
-      .then((raw) => {
-        const validated = validateMetroNetworkSnapshot(raw)
-        cachedNetwork = validated
-        return validated
-      })
-      .finally(() => {
-        if (pendingNetwork === request) pendingNetwork = undefined
-      })
-    if (!signal) pendingNetwork = request
-    return request
-  }
-  return pendingNetwork
+export async function loadMetroNetwork(
+  signal?: AbortSignal,
+  options?: MetroLoaderOptions,
+): Promise<MetroNetworkSnapshot> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroProvider(city, 'gtfs_static', options?.provider)
+  return loadCityDataset<MetroNetworkSnapshot>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'metro-network',
+    url: getDatasetPath(city, 'metroNetwork'),
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    validate: validateMetroNetworkSnapshot,
+    label: 'Metro data request',
+  })
 }
 
 export async function loadMetroPlannedNetwork(
   signal?: AbortSignal,
+  options?: MetroLoaderOptions,
 ): Promise<MetroPlannedNetworkSnapshot> {
-  if (cachedPlannedNetwork) return cachedPlannedNetwork
-  if (!pendingPlannedNetwork || signal) {
-    const request = fetchJson('/data/metro/planned-network.json', signal)
-      .then((raw) => {
-        const validated = validateMetroPlannedSnapshot(raw)
-        cachedPlannedNetwork = validated
-        return validated
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') throw error
-        return {
-          schema: 1,
-          source: 'BMRCL Official',
-          sourceUrl: 'https://english.bmrc.co.in/',
-          lastVerifiedAt: '',
-          lines: [],
-          segments: [],
-        } satisfies MetroPlannedNetworkSnapshot
-      })
-      .finally(() => {
-        if (pendingPlannedNetwork === request) pendingPlannedNetwork = undefined
-      })
-    if (!signal) pendingPlannedNetwork = request
-    return request
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroProvider(city, 'planned_corridors', options?.provider)
+  const sourceLabel = options?.sourceLabel ?? provider?.attribution ?? `${city.name} Metro`
+  const emptyFallback: MetroPlannedNetworkSnapshot = {
+    schema: 1,
+    source: sourceLabel,
+    sourceUrl: '',
+    lastVerifiedAt: '',
+    lines: [],
+    segments: [],
   }
-  return pendingPlannedNetwork
+  try {
+    return await loadCityDataset<MetroPlannedNetworkSnapshot>({
+      city,
+      cityId: city.id,
+      provider,
+      providerId: provider?.id,
+      datasetKey: 'metro-planned-network',
+      url: getDatasetPath(city, 'metroPlannedNetwork'),
+      cache: options?.cache ?? cityCacheManager,
+      cityEpoch: options?.cityEpoch,
+      getCurrentEpoch: options?.getCurrentEpoch,
+      fetchImpl: options?.fetchImpl,
+      signal,
+      validate: (raw) => validateMetroPlannedSnapshot(raw, sourceLabel),
+      label: 'Metro data request',
+    })
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    if (error instanceof DatasetUnavailableError) return emptyFallback
+    return emptyFallback
+  }
 }
 
-export async function loadMetroShapes(signal?: AbortSignal): Promise<MetroShapesMap> {
-  if (cachedShapes) return cachedShapes
-  if (!pendingShapes || signal) {
-    const request = fetchJson('/data/metro/shapes.json', signal)
-      .then((raw) => {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-          throw new Error('Invalid Metro shapes snapshot')
-        }
-        const validated = raw as MetroShapesMap
-        cachedShapes = validated
-        return validated
-      })
-      .finally(() => {
-        if (pendingShapes === request) pendingShapes = undefined
-      })
-    if (!signal) pendingShapes = request
-    return request
-  }
-  return pendingShapes
+export async function loadMetroShapes(
+  signal?: AbortSignal,
+  options?: MetroLoaderOptions,
+): Promise<MetroShapesMap> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroProvider(city, 'gtfs_static', options?.provider)
+  return loadCityDataset<MetroShapesMap>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'metro-shapes',
+    url: getDatasetPath(city, 'metroShapes'),
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    validate: (raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Invalid Metro shapes snapshot')
+      }
+      return raw as MetroShapesMap
+    },
+    label: 'Metro data request',
+  })
 }
 
-export async function loadMetroSchedules(signal?: AbortSignal): Promise<MetroScheduleSnapshot> {
-  if (cachedSchedules) return cachedSchedules
-  if (!pendingSchedules || signal) {
-    const request = fetchJson('/data/metro/schedules.json', signal)
-      .then((raw) => {
-        const validated = validateMetroScheduleSnapshot(raw)
-        cachedSchedules = validated
-        return validated
-      })
-      .finally(() => {
-        if (pendingSchedules === request) pendingSchedules = undefined
-      })
-    if (!signal) pendingSchedules = request
-    return request
-  }
-  return pendingSchedules
+export async function loadMetroSchedules(
+  signal?: AbortSignal,
+  options?: MetroLoaderOptions,
+): Promise<MetroScheduleSnapshot> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroProvider(city, 'schedule_estimator', options?.provider)
+  return loadCityDataset<MetroScheduleSnapshot>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'metro-schedules',
+    url: getDatasetPath(city, 'metroSchedules'),
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    validate: validateMetroScheduleSnapshot,
+    label: 'Metro data request',
+  })
 }
 
-export function validateMetroInfrastructureSnapshot(data: unknown): MetroInfrastructureSnapshot {
+export function validateMetroInfrastructureSnapshot(
+  data: unknown,
+  defaultSource = 'Transit Agency',
+): MetroInfrastructureSnapshot {
   if (!data || typeof data !== 'object') {
     throw new Error('Metro infrastructure payload must be an object')
   }
@@ -591,7 +624,7 @@ export function validateMetroInfrastructureSnapshot(data: unknown): MetroInfrast
   }
   return {
     schema: 1,
-    source: typeof candidate.source === 'string' ? candidate.source : 'BMRCL Official',
+    source: typeof candidate.source === 'string' ? candidate.source : defaultSource,
     lastVerifiedAt: typeof candidate.lastVerifiedAt === 'string' ? candidate.lastVerifiedAt : '',
     corridors: candidate.corridors,
   }
@@ -599,29 +632,36 @@ export function validateMetroInfrastructureSnapshot(data: unknown): MetroInfrast
 
 export async function loadMetroInfrastructure(
   signal?: AbortSignal,
+  options?: MetroLoaderOptions,
 ): Promise<MetroInfrastructureSnapshot> {
-  if (cachedInfrastructure) return cachedInfrastructure
-  if (!pendingInfrastructure || signal) {
-    const request = fetchJson('/data/metro/infrastructure.json', signal)
-      .then((raw) => {
-        const validated = validateMetroInfrastructureSnapshot(raw)
-        cachedInfrastructure = validated
-        return validated
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') throw error
-        return {
-          schema: 1,
-          source: 'BMRCL Official',
-          lastVerifiedAt: '',
-          corridors: [],
-        } satisfies MetroInfrastructureSnapshot
-      })
-      .finally(() => {
-        if (pendingInfrastructure === request) pendingInfrastructure = undefined
-      })
-    if (!signal) pendingInfrastructure = request
-    return request
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveMetroProvider(city, 'gtfs_static', options?.provider)
+  const sourceLabel = options?.sourceLabel ?? provider?.attribution ?? `${city.name} Metro`
+  const emptyFallback: MetroInfrastructureSnapshot = {
+    schema: 1,
+    source: sourceLabel,
+    lastVerifiedAt: '',
+    corridors: [],
   }
-  return pendingInfrastructure
+  try {
+    return await loadCityDataset<MetroInfrastructureSnapshot>({
+      city,
+      cityId: city.id,
+      provider,
+      providerId: provider?.id,
+      datasetKey: 'metro-infrastructure',
+      url: getDatasetPath(city, 'metroInfrastructure'),
+      cache: options?.cache ?? cityCacheManager,
+      cityEpoch: options?.cityEpoch,
+      getCurrentEpoch: options?.getCurrentEpoch,
+      fetchImpl: options?.fetchImpl,
+      signal,
+      validate: (raw) => validateMetroInfrastructureSnapshot(raw, sourceLabel),
+      label: 'Metro data request',
+    })
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    if (error instanceof DatasetUnavailableError) return emptyFallback
+    return emptyFallback
+  }
 }

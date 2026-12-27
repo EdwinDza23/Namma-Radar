@@ -1,0 +1,1050 @@
+﻿{
+    "source":  "OpenStreetMap contributors (Overpass API \u0026 Nominatim)",
+    "license":  "ODbL 1.0",
+    "fetchedAt":  "2026-12-27",
+    "bbox":  [
+                 12.68,
+                 74.65,
+                 13.15,
+                 75.1
+             ],
+    "note":  "Verified stop/locality coordinates only. Ambiguous/unverified matches (including Bala basketball court) removed.",
+    "stops":  {
+                  "Adyapadi":  {
+                                   "osmId":  "node/2305068067",
+                                   "osmName":  "Adyapadi",
+                                   "lat":  12.949022,
+                                   "lon":  74.884164,
+                                   "source":  "overpass"
+                               },
+                  "Adyar":  {
+                                "osmId":  "node/3244803584",
+                                "osmName":  "Adyar",
+                                "lat":  12.868623,
+                                "lon":  74.929288,
+                                "source":  "overpass"
+                            },
+                  "Adyar Launch Jetty":  {
+                                             "osmId":  "node/3244803584",
+                                             "osmName":  "Adyar",
+                                             "lat":  12.868623,
+                                             "lon":  74.929288,
+                                             "source":  "nominatim"
+                                         },
+                  "Akashabhavan":  {
+                                       "osmId":  "way/315595435",
+                                       "osmName":  "Akashabhava road",
+                                       "lat":  12.912735,
+                                       "lon":  74.844149,
+                                       "source":  "overpass"
+                                   },
+                  "Alake":  {
+                                "osmId":  "node/2639815823",
+                                "osmName":  "Alake",
+                                "lat":  12.873623,
+                                "lon":  74.833866,
+                                "source":  "overpass"
+                            },
+                  "Alape":  {
+                                "osmId":  "node/8196831412",
+                                "osmName":  "Rahman Masjid Padil Alape",
+                                "lat":  12.871328,
+                                "lon":  74.886798,
+                                "source":  "nominatim"
+                            },
+                  "Assaigoli":  {
+                                    "osmId":  "node/2280610966",
+                                    "osmName":  "Asaigoli",
+                                    "lat":  12.806195,
+                                    "lon":  74.914075,
+                                    "source":  "overpass"
+                                },
+                  "Attavar":  {
+                                  "osmId":  "node/2878212595",
+                                  "osmName":  "Attavar",
+                                  "lat":  12.860548,
+                                  "lon":  74.848063,
+                                  "source":  "overpass"
+                              },
+                  "Azizzudin Road":  {
+                                         "osmId":  "way/27189536",
+                                         "osmName":  "Azizuddin Road",
+                                         "lat":  12.866002,
+                                         "lon":  74.833498,
+                                         "source":  "overpass"
+                                     },
+                  "Baikampady":  {
+                                     "osmId":  "node/2849730426",
+                                     "osmName":  "Baikampady",
+                                     "lat":  12.956591,
+                                     "lon":  74.807561,
+                                     "source":  "overpass"
+                                 },
+                  "Baikampady Industrial Estate":  {
+                                                       "osmId":  "node/2849730426",
+                                                       "osmName":  "Baikampady",
+                                                       "lat":  12.956591,
+                                                       "lon":  74.807561,
+                                                       "source":  "overpass"
+                                                   },
+                  "Bajal":  {
+                                "osmId":  "node/1319906802",
+                                "osmName":  "Bajal",
+                                "lat":  12.856366,
+                                "lon":  74.876975,
+                                "source":  "overpass"
+                            },
+                  "Bajal Pakkaladka":  {
+                                           "osmId":  "way/881607865",
+                                           "osmName":  "Yekkur KHB Pakkaladka Park",
+                                           "lat":  12.856559,
+                                           "lon":  74.875369,
+                                           "source":  "nominatim"
+                                       },
+                  "Bajpe":  {
+                                "osmId":  "node/2298380091",
+                                "osmName":  "Bajpe",
+                                "lat":  12.980744,
+                                "lon":  74.884153,
+                                "source":  "overpass"
+                            },
+                  "Bajpe Aerodrome":  {
+                                          "osmId":  "way/26346595",
+                                          "osmName":  "Mangalore International Airport",
+                                          "lat":  12.954854,
+                                          "lon":  74.88384,
+                                          "source":  "overpass"
+                                      },
+                  "Ballalbagh":  {
+                                     "osmId":  "node/298347528",
+                                     "osmName":  "Ballal Bagh",
+                                     "lat":  12.882702,
+                                     "lon":  74.839486,
+                                     "source":  "overpass"
+                                 },
+                  "Balmatta":  {
+                                   "osmId":  "way/26325820",
+                                   "osmName":  "Balmatta Cross Road",
+                                   "lat":  12.872834,
+                                   "lon":  74.853007,
+                                   "source":  "overpass"
+                               },
+                  "Beeri":  {
+                                "osmId":  "node/2306532441",
+                                "osmName":  "Beeri",
+                                "lat":  12.783421,
+                                "lon":  74.860289,
+                                "source":  "overpass"
+                            },
+                  "Bejai":  {
+                                "osmId":  "way/132363044",
+                                "osmName":  "Bejai New Road",
+                                "lat":  12.887813,
+                                "lon":  74.846565,
+                                "source":  "overpass"
+                            },
+                  "Bendoor":  {
+                                  "osmId":  "node/13805747359",
+                                  "osmName":  "Bendoor",
+                                  "lat":  12.872222,
+                                  "lon":  74.855508,
+                                  "source":  "overpass"
+                              },
+                  "Bendoorwell":  {
+                                      "osmId":  "node/13805747359",
+                                      "osmName":  "Bendoor",
+                                      "lat":  12.872222,
+                                      "lon":  74.855508,
+                                      "source":  "overpass"
+                                  },
+                  "Bengare":  {
+                                  "osmId":  "node/308219229",
+                                  "osmName":  "Bengare",
+                                  "lat":  12.850139,
+                                  "lon":  74.826591,
+                                  "source":  "overpass"
+                              },
+                  "Bharat Mall":  {
+                                      "osmId":  "way/132060053",
+                                      "osmName":  "Bharath Mall",
+                                      "lat":  12.886396,
+                                      "lon":  74.840931,
+                                      "source":  "overpass"
+                                  },
+                  "Bhatrakere":  {
+                                     "osmId":  "node/2298406457",
+                                     "osmName":  "Bhatrakere",
+                                     "lat":  12.996101,
+                                     "lon":  74.886509,
+                                     "source":  "overpass"
+                                 },
+                  "Bikkarnakatta":  {
+                                        "osmId":  "node/921505729",
+                                        "osmName":  "Bikarnakatte",
+                                        "lat":  12.885025,
+                                        "lon":  74.866918,
+                                        "source":  "overpass"
+                                    },
+                  "Bokkapatna":  {
+                                     "osmId":  "node/3290172760",
+                                     "osmName":  "Bokkapatna",
+                                     "lat":  12.879009,
+                                     "lon":  74.827776,
+                                     "source":  "overpass"
+                                 },
+                  "Bolar":  {
+                                "osmId":  "node/3258422885",
+                                "osmName":  "Bolar",
+                                "lat":  12.846804,
+                                "lon":  74.843018,
+                                "source":  "overpass"
+                            },
+                  "Boloor":  {
+                                 "osmId":  "node/4615750128",
+                                 "osmName":  "Boloor",
+                                 "lat":  12.886612,
+                                 "lon":  74.824772,
+                                 "source":  "overpass"
+                             },
+                  "Bondel":  {
+                                 "osmId":  "node/2273387403",
+                                 "osmName":  "Bondel",
+                                 "lat":  12.922745,
+                                 "lon":  74.869611,
+                                 "source":  "overpass"
+                             },
+                  "Bunts Hostel":  {
+                                       "osmId":  "way/322815727",
+                                       "osmName":  "Bunts Hostel Circle",
+                                       "lat":  12.876483,
+                                       "lon":  74.848,
+                                       "source":  "overpass"
+                                   },
+                  "Canara College":  {
+                                         "osmId":  "way/131992229",
+                                         "osmName":  "Canara College",
+                                         "lat":  12.878865,
+                                         "lon":  74.842152,
+                                         "source":  "overpass"
+                                     },
+                  "Capitanio":  {
+                                    "osmId":  "node/6395461839",
+                                    "osmName":  "Nagori",
+                                    "lat":  12.86996,
+                                    "lon":  74.874517,
+                                    "source":  "overpass"
+                                },
+                  "Car Street":  {
+                                     "osmId":  "way/98623848",
+                                     "osmName":  "Car Street",
+                                     "lat":  12.870347,
+                                     "lon":  74.833678,
+                                     "source":  "overpass"
+                                 },
+                  "Chilimbi":  {
+                                   "osmId":  "node/1760597613",
+                                   "osmName":  "Chilimbi",
+                                   "lat":  12.893598,
+                                   "lon":  74.837515,
+                                   "source":  "overpass"
+                               },
+                  "Chitrapur":  {
+                                    "osmId":  "node/2471190031",
+                                    "osmName":  "Chitrapu",
+                                    "lat":  13.06897,
+                                    "lon":  74.785282,
+                                    "source":  "overpass"
+                                },
+                  "Chokkabettu":  {
+                                      "osmId":  "node/3068059844",
+                                      "osmName":  "Chokkabetu",
+                                      "lat":  12.995124,
+                                      "lon":  74.809545,
+                                      "source":  "overpass"
+                                  },
+                  "Chowki":  {
+                                 "osmId":  "node/1449308697",
+                                 "osmName":  "Kottara Chowki",
+                                 "lat":  12.910302,
+                                 "lon":  74.836243,
+                                 "source":  "overpass"
+                             },
+                  "Deralakatte":  {
+                                      "osmId":  "node/2272838852",
+                                      "osmName":  "Deralakatte",
+                                      "lat":  12.809008,
+                                      "lon":  74.89824,
+                                      "source":  "overpass"
+                                  },
+                  "Derebail":  {
+                                   "osmId":  "node/13805747358",
+                                   "osmName":  "Derebail",
+                                   "lat":  12.908286,
+                                   "lon":  74.842361,
+                                   "source":  "overpass"
+                               },
+                  "Dharmanagar":  {
+                                      "osmId":  "node/635090493",
+                                      "osmName":  "Dharma Nagar Junction",
+                                      "lat":  12.754685,
+                                      "lon":  74.952932,
+                                      "source":  "overpass"
+                                  },
+                  "Ekkur":  {
+                                "osmId":  "node/3351147441",
+                                "osmName":  "Yekkur Bus Stop",
+                                "lat":  12.857007,
+                                "lon":  74.867615,
+                                "source":  "overpass"
+                            },
+                  "Eliyar Padavu":  {
+                                        "osmId":  "node/2283957153",
+                                        "osmName":  "Eliyarpadavu",
+                                        "lat":  12.837179,
+                                        "lon":  74.908796,
+                                        "source":  "overpass"
+                                    },
+                  "Empire Mall":  {
+                                      "osmId":  "way/143832344",
+                                      "osmName":  "Empire Mall",
+                                      "lat":  12.879717,
+                                      "lon":  74.840399,
+                                      "source":  "overpass"
+                                  },
+                  "ESI":  {
+                              "osmId":  "way/184750305",
+                              "osmName":  "ESI Hospital",
+                              "lat":  12.874128,
+                              "lon":  74.861241,
+                              "source":  "nominatim"
+                          },
+                  "Falnir":  {
+                                 "osmId":  "way/28069086",
+                                 "osmName":  "Falnir-Jyothi Road",
+                                 "lat":  12.87118,
+                                 "lon":  74.848882,
+                                 "source":  "overpass"
+                             },
+                  "Ganeshapura":  {
+                                      "osmId":  "way/904483771",
+                                      "osmName":  "Ganeshapura Temple Pond",
+                                      "lat":  13.000881,
+                                      "lon":  74.834428,
+                                      "source":  "nominatim"
+                                  },
+                  "Gokarnath Temple":  {
+                                           "osmId":  "node/2639815829",
+                                           "osmName":  "Kudroli",
+                                           "lat":  12.876552,
+                                           "lon":  74.83024,
+                                           "source":  "overpass"
+                                       },
+                  "Gramachavadi":  {
+                                       "osmId":  "node/2280611105",
+                                       "osmName":  "Gramachavadi",
+                                       "lat":  12.833391,
+                                       "lon":  74.931713,
+                                       "source":  "overpass"
+                                   },
+                  "Gurupura":  {
+                                   "osmId":  "node/1813841057",
+                                   "osmName":  "Gurupura",
+                                   "lat":  12.938282,
+                                   "lon":  74.927989,
+                                   "source":  "overpass"
+                               },
+                  "Hampankatta":  {
+                                      "osmId":  "node/4687115692",
+                                      "osmName":  "Hampankatta Bus stop",
+                                      "lat":  12.86912,
+                                      "lon":  74.843432,
+                                      "source":  "overpass"
+                                  },
+                  "Harekala":  {
+                                   "osmId":  "node/2280610977",
+                                   "osmName":  "Harekala",
+                                   "lat":  12.850548,
+                                   "lon":  74.917198,
+                                   "source":  "overpass"
+                               },
+                  "Hoohakuvakallu":  {
+                                         "osmId":  "node/13805747305",
+                                         "osmName":  "Hoohakuvakallu",
+                                         "lat":  12.790173,
+                                         "lon":  74.964576,
+                                         "source":  "overpass"
+                                     },
+                  "Hosabettu":  {
+                                    "osmId":  "node/7845892128",
+                                    "osmName":  "Hosabettu",
+                                    "lat":  12.713531,
+                                    "lon":  74.887147,
+                                    "source":  "overpass"
+                                },
+                  "Jeppinamogaru":  {
+                                        "osmId":  "node/3265470537",
+                                        "osmName":  "Jeppinamogaru",
+                                        "lat":  12.850508,
+                                        "lon":  74.869744,
+                                        "source":  "overpass"
+                                    },
+                  "Jeppu":  {
+                                "osmId":  "way/585630241",
+                                "osmName":  "Jeppu Rd",
+                                "lat":  12.846473,
+                                "lon":  74.858601,
+                                "source":  "overpass"
+                            },
+                  "Jeppu Market":  {
+                                       "osmId":  "way/585630241",
+                                       "osmName":  "Jeppu Rd",
+                                       "lat":  12.846473,
+                                       "lon":  74.858601,
+                                       "source":  "overpass"
+                                   },
+                  "Jokatte":  {
+                                  "osmId":  "way/1493508333",
+                                  "osmName":  "Jokatte",
+                                  "lat":  12.959366,
+                                  "lon":  74.853626,
+                                  "source":  "overpass"
+                              },
+                  "Jyothi":  {
+                                 "osmId":  "node/14330898415",
+                                 "osmName":  "Jyothi",
+                                 "lat":  12.873363,
+                                 "lon":  74.848566,
+                                 "source":  "overpass"
+                             },
+                  "K.S. Rao Road":  {
+                                        "osmId":  "way/155838479",
+                                        "osmName":  "KS Rao Road",
+                                        "lat":  12.875258,
+                                        "lon":  74.841081,
+                                        "source":  "overpass"
+                                    },
+                  "Kaana":  {
+                                "osmId":  "node/3358019396",
+                                "osmName":  "Kana Bus Stop",
+                                "lat":  12.980601,
+                                "lon":  74.817207,
+                                "source":  "overpass"
+                            },
+                  "Kadri":  {
+                                "osmId":  "node/1760597608",
+                                "osmName":  "Kadri",
+                                "lat":  12.889729,
+                                "lon":  74.850142,
+                                "source":  "overpass"
+                            },
+                  "Kadri Market":  {
+                                       "osmId":  "node/1760597608",
+                                       "osmName":  "Kadri",
+                                       "lat":  12.889729,
+                                       "lon":  74.850142,
+                                       "source":  "overpass"
+                                   },
+                  "Kadri Temple":  {
+                                       "osmId":  "way/132363064",
+                                       "osmName":  "Kadri Temple Road",
+                                       "lat":  12.880397,
+                                       "lon":  74.855095,
+                                       "source":  "overpass"
+                                   },
+                  "Kaikamba":  {
+                                   "osmId":  "node/3357164088",
+                                   "osmName":  "Kaikamba Bus stop",
+                                   "lat":  12.993944,
+                                   "lon":  74.834803,
+                                   "source":  "overpass"
+                               },
+                  "Kankanady":  {
+                                    "osmId":  "node/1700577435",
+                                    "osmName":  "Kankanady",
+                                    "lat":  12.864648,
+                                    "lon":  74.860003,
+                                    "source":  "overpass"
+                                },
+                  "Kankanady Railway Station":  {
+                                                    "osmId":  "way/98623864",
+                                                    "osmName":  "Kankanady Railway Station Road",
+                                                    "lat":  12.866824,
+                                                    "lon":  74.881879,
+                                                    "source":  "overpass"
+                                                },
+                  "Katipalla":  {
+                                    "osmId":  "way/904485847",
+                                    "osmName":  "Katipalla Colony Park",
+                                    "lat":  13.000786,
+                                    "lon":  74.833315,
+                                    "source":  "nominatim"
+                                },
+                  "Kavoor":  {
+                                 "osmId":  "node/3424082100",
+                                 "osmName":  "Kavoor",
+                                 "lat":  12.925347,
+                                 "lon":  74.857704,
+                                 "source":  "overpass"
+                             },
+                  "Kenjaru":  {
+                                  "osmId":  "node/1705330571",
+                                  "osmName":  "Kenjar",
+                                  "lat":  12.951249,
+                                  "lon":  74.867094,
+                                  "source":  "overpass"
+                              },
+                  "Kinya":  {
+                                "osmId":  "node/6391743378",
+                                "osmName":  "Kinya",
+                                "lat":  12.780341,
+                                "lon":  74.890913,
+                                "source":  "overpass"
+                            },
+                  "Kodikal":  {
+                                  "osmId":  "node/1449308666",
+                                  "osmName":  "Kodikal",
+                                  "lat":  12.907195,
+                                  "lon":  74.830625,
+                                  "source":  "overpass"
+                              },
+                  "Kodikal Cross":  {
+                                        "osmId":  "node/1449308666",
+                                        "osmName":  "Kodikal",
+                                        "lat":  12.907195,
+                                        "lon":  74.830625,
+                                        "source":  "overpass"
+                                    },
+                  "Konaje":  {
+                                 "osmId":  "node/2273387406",
+                                 "osmName":  "Konaje",
+                                 "lat":  12.820169,
+                                 "lon":  74.928293,
+                                 "source":  "overpass"
+                             },
+                  "Konchadi":  {
+                                   "osmId":  "node/2240799788",
+                                   "osmName":  "Konchady",
+                                   "lat":  12.908021,
+                                   "lon":  74.861441,
+                                   "source":  "overpass"
+                               },
+                  "Kotekar":  {
+                                  "osmId":  "node/7202724019",
+                                  "osmName":  "PHC Kotekar",
+                                  "lat":  12.785826,
+                                  "lon":  74.862303,
+                                  "source":  "nominatim"
+                              },
+                  "Kotepura":  {
+                                   "osmId":  "node/6370947893",
+                                   "osmName":  "Kotepura",
+                                   "lat":  12.829356,
+                                   "lon":  74.836137,
+                                   "source":  "overpass"
+                               },
+                  "Kottara":  {
+                                  "osmId":  "node/1449308697",
+                                  "osmName":  "Kottara Chowki",
+                                  "lat":  12.910302,
+                                  "lon":  74.836243,
+                                  "source":  "overpass"
+                              },
+                  "Kottara Chowki":  {
+                                         "osmId":  "node/1449308697",
+                                         "osmName":  "Kottara Chowki",
+                                         "lat":  12.910302,
+                                         "lon":  74.836243,
+                                         "source":  "overpass"
+                                     },
+                  "Krishnapura":  {
+                                      "osmId":  "node/7905873802",
+                                      "osmName":  "Krishnapura",
+                                      "lat":  12.99628,
+                                      "lon":  74.813947,
+                                      "source":  "overpass"
+                                  },
+                  "KSRTC":  {
+                                "osmId":  "way/159454799",
+                                "osmName":  "KSRTC Mangalore Bus Stand",
+                                "lat":  12.885244,
+                                "lon":  74.841677,
+                                "source":  "overpass"
+                            },
+                  "KSRTC Bus Stand":  {
+                                          "osmId":  "way/159454799",
+                                          "osmName":  "KSRTC Mangalore Bus Stand",
+                                          "lat":  12.885244,
+                                          "lon":  74.841677,
+                                          "source":  "overpass"
+                                      },
+                  "Kudpu Temple":  {
+                                       "osmId":  "node/3263831450",
+                                       "osmName":  "Kudupu",
+                                       "lat":  12.904334,
+                                       "lon":  74.892892,
+                                       "source":  "overpass"
+                                   },
+                  "Kudroli":  {
+                                  "osmId":  "node/2639815829",
+                                  "osmName":  "Kudroli",
+                                  "lat":  12.876552,
+                                  "lon":  74.83024,
+                                  "source":  "overpass"
+                              },
+                  "Kudupu":  {
+                                 "osmId":  "node/3263831450",
+                                 "osmName":  "Kudupu",
+                                 "lat":  12.904334,
+                                 "lon":  74.892892,
+                                 "source":  "overpass"
+                             },
+                  "Kuloor":  {
+                                 "osmId":  "node/587609896",
+                                 "osmName":  "Kuloor",
+                                 "lat":  12.681546,
+                                 "lon":  74.93472,
+                                 "source":  "overpass"
+                             },
+                  "Kulshekar":  {
+                                    "osmId":  "node/2840024898",
+                                    "osmName":  "Kulashekara",
+                                    "lat":  12.89067,
+                                    "lon":  74.8888,
+                                    "source":  "overpass"
+                                },
+                  "Kunjathbail":  {
+                                      "osmId":  "node/3163907083",
+                                      "osmName":  "Kunjathbail Bus stop",
+                                      "lat":  12.942017,
+                                      "lon":  74.854041,
+                                      "source":  "overpass"
+                                  },
+                  "Kuntikana":  {
+                                    "osmId":  "node/1705324670",
+                                    "osmName":  "Kuntikan Junction",
+                                    "lat":  12.899483,
+                                    "lon":  74.844017,
+                                    "source":  "overpass"
+                                },
+                  "Ladyhill":  {
+                                   "osmId":  "node/1197417813",
+                                   "osmName":  "Lady Hill Bus Stop",
+                                   "lat":  12.888388,
+                                   "lon":  74.835386,
+                                   "source":  "overpass"
+                               },
+                  "Lalbagh":  {
+                                  "osmId":  "node/298347528",
+                                  "osmName":  "Ballal Bagh",
+                                  "lat":  12.882702,
+                                  "lon":  74.839486,
+                                  "source":  "overpass"
+                              },
+                  "Maddur":  {
+                                 "osmId":  "node/2306532494",
+                                 "osmName":  "Maduru",
+                                 "lat":  12.79464,
+                                 "lon":  74.870483,
+                                 "source":  "overpass"
+                             },
+                  "Madhya Padavu":  {
+                                        "osmId":  "node/2284171575",
+                                        "osmName":  "Madhya Padavu",
+                                        "lat":  13.011018,
+                                        "lon":  74.816101,
+                                        "source":  "overpass"
+                                    },
+                  "Madoor":  {
+                                 "osmId":  "node/2306532494",
+                                 "osmName":  "Maduru",
+                                 "lat":  12.79464,
+                                 "lon":  74.870483,
+                                 "source":  "overpass"
+                             },
+                  "Mallikatte":  {
+                                     "osmId":  "node/3242990373",
+                                     "osmName":  "Mallikatte",
+                                     "lat":  12.878303,
+                                     "lon":  74.855327,
+                                     "source":  "overpass"
+                                 },
+                  "Mangala Jyothi":  {
+                                         "osmId":  "way/378249531",
+                                         "osmName":  "SDM Mangala Jyothi Integrated School",
+                                         "lat":  12.909724,
+                                         "lon":  74.894431,
+                                         "source":  "nominatim"
+                                     },
+                  "Mangaldevi":  {
+                                     "osmId":  "way/26515163",
+                                     "osmName":  "Mangala Devi Temple Road",
+                                     "lat":  12.852453,
+                                     "lon":  74.85079,
+                                     "source":  "overpass"
+                                 },
+                  "Mangaldevi Temple":  {
+                                            "osmId":  "way/26515163",
+                                            "osmName":  "Mangala Devi Temple Road",
+                                            "lat":  12.852453,
+                                            "lon":  74.85079,
+                                            "source":  "overpass"
+                                        },
+                  "Mangalore Junction":  {
+                                             "osmId":  "node/298609247",
+                                             "osmName":  "Mangalore Junction",
+                                             "lat":  12.866628,
+                                             "lon":  74.879231,
+                                             "source":  "overpass"
+                                         },
+                  "Mangalore University":  {
+                                               "osmId":  "way/218030969",
+                                               "osmName":  "Mangalore University",
+                                               "lat":  12.816799,
+                                               "lon":  74.924226,
+                                               "source":  "overpass"
+                                           },
+                  "Manjanady":  {
+                                    "osmId":  "node/6372792528",
+                                    "osmName":  "Manjanadi",
+                                    "lat":  12.786441,
+                                    "lon":  74.90648,
+                                    "source":  "overpass"
+                                },
+                  "Mannagudda":  {
+                                     "osmId":  "node/1761799745",
+                                     "osmName":  "Manna Gudda",
+                                     "lat":  12.881508,
+                                     "lon":  74.833085,
+                                     "source":  "overpass"
+                                 },
+                  "Marnamikatta":  {
+                                       "osmId":  "node/3362752153",
+                                       "osmName":  "Marnamikatta",
+                                       "lat":  12.852719,
+                                       "lon":  74.851608,
+                                       "source":  "overpass"
+                                   },
+                  "Maroli":  {
+                                 "osmId":  "node/1760597602",
+                                 "osmName":  "Maroli",
+                                 "lat":  12.875211,
+                                 "lon":  74.878121,
+                                 "source":  "overpass"
+                             },
+                  "Maryhill":  {
+                                   "osmId":  "way/1266488257",
+                                   "osmName":  "Maryhill Convent",
+                                   "lat":  12.907549,
+                                   "lon":  74.86317,
+                                   "source":  "nominatim"
+                               },
+                  "Merlapadav":  {
+                                     "osmId":  "node/12993137181",
+                                     "osmName":  "Merlapadav Bustop",
+                                     "lat":  12.878827,
+                                     "lon":  74.929433,
+                                     "source":  "nominatim"
+                                 },
+                  "Milagres":  {
+                                   "osmId":  "node/4687117791",
+                                   "osmName":  "Milagres Bus stop",
+                                   "lat":  12.867691,
+                                   "lon":  74.843424,
+                                   "source":  "overpass"
+                               },
+                  "Moodushedde":  {
+                                      "osmId":  "node/3816533952",
+                                      "osmName":  "Mudushedde",
+                                      "lat":  12.927774,
+                                      "lon":  74.886934,
+                                      "source":  "overpass"
+                                  },
+                  "MRPL":  {
+                               "osmId":  "way/62004860",
+                               "osmName":  "MRPL",
+                               "lat":  12.985805,
+                               "lon":  74.844236,
+                               "source":  "overpass"
+                           },
+                  "Mudipu":  {
+                                 "osmId":  "node/2273379576",
+                                 "osmName":  "Mudipu",
+                                 "lat":  12.803646,
+                                 "lon":  74.961713,
+                                 "source":  "overpass"
+                             },
+                  "Mukka":  {
+                                "osmId":  "node/3365284117",
+                                "osmName":  "Mukka Bus Stop",
+                                "lat":  13.021575,
+                                "lon":  74.790222,
+                                "source":  "overpass"
+                            },
+                  "Mulihithlu":  {
+                                     "osmId":  "node/3260060598",
+                                     "osmName":  "Mulihitlu",
+                                     "lat":  12.845318,
+                                     "lon":  74.84716,
+                                     "source":  "overpass"
+                                 },
+                  "Nagori":  {
+                                 "osmId":  "node/6395461839",
+                                 "osmName":  "Nagori",
+                                 "lat":  12.86996,
+                                 "lon":  74.874517,
+                                 "source":  "overpass"
+                             },
+                  "Nandi Gudda":  {
+                                      "osmId":  "node/3610166754",
+                                      "osmName":  "Nandigudda",
+                                      "lat":  12.854357,
+                                      "lon":  74.8535,
+                                      "source":  "overpass"
+                                  },
+                  "Nanthoor":  {
+                                   "osmId":  "node/3281412562",
+                                   "osmName":  "Nanthoor",
+                                   "lat":  12.88477,
+                                   "lon":  74.86077,
+                                   "source":  "overpass"
+                               },
+                  "Natekal":  {
+                                  "osmId":  "node/2277974355",
+                                  "osmName":  "Natekal",
+                                  "lat":  12.8037,
+                                  "lon":  74.905906,
+                                  "source":  "overpass"
+                              },
+                  "Neermarga":  {
+                                    "osmId":  "node/12993121052",
+                                    "osmName":  "St Joseph The Worker Church Neermarga",
+                                    "lat":  12.879798,
+                                    "lon":  74.925845,
+                                    "source":  "nominatim"
+                                },
+                  "Nehru Circle":  {
+                                       "osmId":  "node/1574290395",
+                                       "osmName":  "A B Shetty Circle",
+                                       "lat":  12.860896,
+                                       "lon":  74.838947,
+                                       "source":  "overpass"
+                                   },
+                  "Padil":  {
+                                "osmId":  "node/300062249",
+                                "osmName":  "Padil",
+                                "lat":  12.875297,
+                                "lon":  74.894361,
+                                "source":  "overpass"
+                            },
+                  "Padil Railway Station":  {
+                                                "osmId":  "node/300062249",
+                                                "osmName":  "Padil",
+                                                "lat":  12.875297,
+                                                "lon":  74.894361,
+                                                "source":  "nominatim"
+                                            },
+                  "Panambur":  {
+                                   "osmId":  "node/1692777498",
+                                   "osmName":  "Panambur",
+                                   "lat":  12.953574,
+                                   "lon":  74.803158,
+                                   "source":  "overpass"
+                               },
+                  "Pandeshwar":  {
+                                     "osmId":  "node/2878223116",
+                                     "osmName":  "Pandeshwara",
+                                     "lat":  12.858221,
+                                     "lon":  74.839974,
+                                     "source":  "overpass"
+                                 },
+                  "Panjimogaru":  {
+                                      "osmId":  "node/3358907748",
+                                      "osmName":  "Panjimogaru",
+                                      "lat":  12.926306,
+                                      "lon":  74.839839,
+                                      "source":  "overpass"
+                                  },
+                  "Pavoor":  {
+                                 "osmId":  "node/4456891564",
+                                 "osmName":  "Pavuru",
+                                 "lat":  12.847472,
+                                 "lon":  74.934372,
+                                 "source":  "overpass"
+                             },
+                  "Pilikula":  {
+                                   "osmId":  "way/199050476",
+                                   "osmName":  "Vamanjoor - Pilikula Nisargadhama Road",
+                                   "lat":  12.919309,
+                                   "lon":  74.898667,
+                                   "source":  "nominatim"
+                               },
+                  "Polali":  {
+                                 "osmId":  "node/14008379853",
+                                 "osmName":  "Polali Bus Stop",
+                                 "lat":  12.944938,
+                                 "lon":  74.934082,
+                                 "source":  "overpass"
+                             },
+                  "Port Temple":  {
+                                      "osmId":  "node/1692777498",
+                                      "osmName":  "Panambur",
+                                      "lat":  12.953574,
+                                      "lon":  74.803158,
+                                      "source":  "nominatim"
+                                  },
+                  "PVS":  {
+                              "osmId":  "way/155838483",
+                              "osmName":  "PVS Road",
+                              "lat":  12.873979,
+                              "lon":  74.841009,
+                              "source":  "overpass"
+                          },
+                  "Ranipura":  {
+                                   "osmId":  "node/2283957151",
+                                   "osmName":  "Ranipura",
+                                   "lat":  12.826697,
+                                   "lon":  74.880325,
+                                   "source":  "overpass"
+                               },
+                  "Saibeen Complex":  {
+                                          "osmId":  "way/132060059",
+                                          "osmName":  "Saibeen Complex",
+                                          "lat":  12.885215,
+                                          "lon":  74.839424,
+                                          "source":  "overpass"
+                                      },
+                  "Saripalla":  {
+                                    "osmId":  "node/3825896957",
+                                    "osmName":  "Saripalla",
+                                    "lat":  12.877327,
+                                    "lon":  74.898196,
+                                    "source":  "overpass"
+                                },
+                  "Sasihitlu":  {
+                                    "osmId":  "node/3365182772",
+                                    "osmName":  "Sasihitlu",
+                                    "lat":  13.06492,
+                                    "lon":  74.778442,
+                                    "source":  "overpass"
+                                },
+                  "Shaktinagar":  {
+                                      "osmId":  "node/3608250981",
+                                      "osmName":  "Shakthinagar",
+                                      "lat":  12.897583,
+                                      "lon":  74.877072,
+                                      "source":  "overpass"
+                                  },
+                  "Someshwar":  {
+                                    "osmId":  "node/245609576",
+                                    "osmName":  "Someshwara",
+                                    "lat":  12.785366,
+                                    "lon":  74.855537,
+                                    "source":  "overpass"
+                                },
+                  "Soorinje":  {
+                                   "osmId":  "node/5268096381",
+                                   "osmName":  "Surinje",
+                                   "lat":  13.022663,
+                                   "lon":  74.839253,
+                                   "source":  "overpass"
+                               },
+                  "State Bank":  {
+                                     "osmId":  "way/258778496",
+                                     "osmName":  "State Bank Bus Stand",
+                                     "lat":  12.86317,
+                                     "lon":  74.837354,
+                                     "source":  "overpass"
+                                 },
+                  "Sulthan Bathery":  {
+                                          "osmId":  "node/506101425",
+                                          "osmName":  "Sulthan Battery",
+                                          "lat":  12.889724,
+                                          "lon":  74.8216,
+                                          "source":  "overpass"
+                                      },
+                  "Surathkal":  {
+                                    "osmId":  "way/239456231",
+                                    "osmName":  "Surathkal Bus Stand",
+                                    "lat":  12.990219,
+                                    "lon":  74.79987,
+                                    "source":  "overpass"
+                                },
+                  "Talapady":  {
+                                   "osmId":  "node/587633197",
+                                   "osmName":  "Talapadi",
+                                   "lat":  12.770081,
+                                   "lon":  74.867653,
+                                   "source":  "overpass"
+                               },
+                  "Tannirbhavi Beach":  {
+                                            "osmId":  "way/380543963",
+                                            "osmName":  "Tannirbhavi Beach",
+                                            "lat":  12.90475,
+                                            "lon":  74.809672,
+                                            "source":  "overpass"
+                                        },
+                  "Thaudugoli":  {
+                                     "osmId":  "node/6372792530",
+                                     "osmName":  "Taudugoli",
+                                     "lat":  12.776009,
+                                     "lon":  74.923534,
+                                     "source":  "overpass"
+                                 },
+                  "Thokottu":  {
+                                   "osmId":  "node/2287695793",
+                                   "osmName":  "Thokkottu",
+                                   "lat":  12.817076,
+                                   "lon":  74.86058,
+                                   "source":  "overpass"
+                               },
+                  "Ullal":  {
+                                "osmId":  "node/1813916679",
+                                "osmName":  "Ullal Bus Station",
+                                "lat":  12.821071,
+                                "lon":  74.840745,
+                                "source":  "overpass"
+                            },
+                  "Urwa Market":  {
+                                      "osmId":  "node/1197417805",
+                                      "osmName":  "Urwa Market Bus Stop",
+                                      "lat":  12.889079,
+                                      "lon":  74.830245,
+                                      "source":  "overpass"
+                                  },
+                  "Urwa Store":  {
+                                     "osmId":  "node/1451387178",
+                                     "osmName":  "Urva Store",
+                                     "lat":  12.899691,
+                                     "lon":  74.835959,
+                                     "source":  "overpass"
+                                 },
+                  "Valencia":  {
+                                   "osmId":  "way/991175974",
+                                   "osmName":  "Valencia",
+                                   "lat":  12.863621,
+                                   "lon":  74.860727,
+                                   "source":  "nominatim"
+                               },
+                  "Vamanjoor":  {
+                                    "osmId":  "node/2091014139",
+                                    "osmName":  "Vamanjoor",
+                                    "lat":  12.916982,
+                                    "lon":  74.900504,
+                                    "source":  "overpass"
+                                },
+                  "Yemmekere":  {
+                                    "osmId":  "way/1459470356",
+                                    "osmName":  "Yemmekere Swimming Pool",
+                                    "lat":  12.849995,
+                                    "lon":  74.84119,
+                                    "source":  "nominatim"
+                                },
+                  "Yeyyadi":  {
+                                  "osmId":  "node/3281405050",
+                                  "osmName":  "Yeyyadi",
+                                  "lat":  12.897947,
+                                  "lon":  74.861564,
+                                  "source":  "overpass"
+                              }
+              }
+}

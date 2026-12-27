@@ -1,4 +1,5 @@
-import type { Vehicle } from '../../types.ts'
+import type { EquirectangularProjection } from '../../core/geo.ts'
+import { getVehicleKey, type Vehicle } from '../../types.ts'
 import {
   headingDifference,
   headingOf,
@@ -16,6 +17,10 @@ export type BusPose = {
   bearing: number
   /** Speed of the drawn bus, estimated from its GPS positions. */
   speedMps: number
+  /** True when the bus has stopped receiving updates beyond the active stale threshold. */
+  isStale?: boolean
+  /** Age in ms since the vehicle's last observed GPS update was applied. */
+  sinceUpdateMs?: number
 }
 
 /** GPS wanders by a few metres while a bus stands still. */
@@ -184,17 +189,22 @@ export type BusMotionEngine = {
  */
 export function createBusMotionEngine(options: {
   roadOf?: (
-    vehicle: Pick<Vehicle, 'id' | 'routeId'>,
+    vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
     at: MapPoint,
     heading?: number,
   ) => RoadPath | undefined
+  /** City-specific local projection so non-Bengaluru fleets interpolate accurately in metres. */
+  projection?: EquirectangularProjection
   /** Finding roads for a whole city takes a while; stop after this long and let `settle` go on. */
   budgetMs?: number
+  /** Threshold (ms) beyond which a vehicle without fresh updates is flagged stale and held still. */
+  staleAfterMs?: number
 }): BusMotionEngine {
   const buses = new Map<string, BusState>()
   const vehiclesById = new Map<string, Vehicle>()
   const reports = new Map<string, { vehicle: Vehicle; stepSec?: number }>()
   const roadless = new Set<string>()
+  const staleThresholdMs = options.staleAfterMs ?? STALE_AFTER_MS
 
   const planDrive = (
     vehicle: Vehicle,
@@ -280,10 +290,11 @@ export function createBusMotionEngine(options: {
   }
 
   const applyReport = (vehicle: Vehicle, nowMs: number, stepSec?: number) => {
-    const fix = toMapPoint(vehicle.lat, vehicle.lon)
-    const known = buses.get(vehicle.id)
-    if (!known || nowMs - known.seenMs > STALE_AFTER_MS) {
-      buses.set(vehicle.id, {
+    const key = getVehicleKey(vehicle)
+    const fix = toMapPoint(vehicle.lat, vehicle.lon, options.projection)
+    const known = buses.get(key)
+    if (!known || nowMs - known.seenMs > staleThresholdMs) {
+      buses.set(key, {
         fix,
         fixMs: nowMs,
         heading: vehicle.bearing,
@@ -349,8 +360,9 @@ export function createBusMotionEngine(options: {
   return {
     update(vehicles, nowMs, stepSec) {
       for (const vehicle of vehicles) {
-        vehiclesById.set(vehicle.id, vehicle)
-        reports.set(vehicle.id, { vehicle, stepSec })
+        const key = getVehicleKey(vehicle)
+        vehiclesById.set(key, vehicle)
+        reports.set(key, { vehicle, stepSec })
       }
       settle(nowMs)
       for (const [id, bus] of buses) {
@@ -369,8 +381,19 @@ export function createBusMotionEngine(options: {
     poseAt(vehicleId, nowMs) {
       const bus = buses.get(vehicleId)
       if (!bus) return undefined
-      const { x, y, heading, speed } = poseOf(bus.drive, nowMs)
-      return { ...toLatLon(x, y), bearing: heading, speedMps: speed }
+      // Never extrapolate indefinitely: clamp evaluation past drive + bounded coast window.
+      const maxEvalMs = bus.drive.startMs + (bus.drive.seconds + Math.max(0, bus.drive.coastSec) * 6) * 1000
+      const evalMs = Math.min(nowMs, maxEvalMs)
+      const sinceUpdateMs = Math.max(0, nowMs - bus.seenMs)
+      const isStale = sinceUpdateMs > staleThresholdMs
+      const { x, y, heading, speed } = poseOf(bus.drive, evalMs)
+      return {
+        ...toLatLon(x, y, options.projection),
+        bearing: heading,
+        speedMps: isStale ? 0 : speed,
+        isStale,
+        sinceUpdateMs,
+      }
     },
   }
 }

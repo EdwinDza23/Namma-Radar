@@ -2,7 +2,7 @@ import type { RideLightingMode } from './tracking.ts'
 
 export type WeatherCondition = 'clear' | 'cloudy' | 'rain' | 'fog'
 
-export type BengaluruWeather = {
+export type CityWeather = {
   condition: WeatherCondition
   label: string
   temperatureC?: number
@@ -10,8 +10,17 @@ export type BengaluruWeather = {
   fetchedAtMs: number
 }
 
-const BENGALURU_WEATHER_URL =
-  'https://api.open-meteo.com/v1/forecast?latitude=12.9716&longitude=77.5946&current=weather_code,temperature_2m,precipitation,cloud_cover&timezone=Asia%2FKolkata'
+export type BengaluruWeather = CityWeather
+
+export function buildCityWeatherUrl(lat: number, lon: number, timeZone = 'Asia/Kolkata'): string {
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lon),
+    current: 'weather_code,temperature_2m,precipitation,cloud_cover',
+    timezone: timeZone,
+  })
+  return `https://api.open-meteo.com/v1/forecast?${params.toString()}`
+}
 
 /**
  * Maps a WMO weather code (used by Open-Meteo) to a simplified visual weather condition.
@@ -108,11 +117,14 @@ export function getWeatherAtmosphere(
   }
 }
 
-export async function fetchBengaluruWeather(
+export async function fetchCityWeather(
+  lat: number,
+  lon: number,
+  timeZone = 'Asia/Kolkata',
   signal?: AbortSignal,
-): Promise<BengaluruWeather | undefined> {
+): Promise<CityWeather | undefined> {
   try {
-    const response = await fetch(BENGALURU_WEATHER_URL, { signal })
+    const response = await fetch(buildCityWeatherUrl(lat, lon, timeZone), { signal })
     if (!response.ok) return undefined
     const data = (await response.json()) as {
       current?: {
@@ -139,4 +151,10 @@ export async function fetchBengaluruWeather(
   } catch {
     return undefined
   }
+}
+
+export async function fetchBengaluruWeather(
+  signal?: AbortSignal,
+): Promise<BengaluruWeather | undefined> {
+  return fetchCityWeather(12.9716, 77.5946, 'Asia/Kolkata', signal)
 }

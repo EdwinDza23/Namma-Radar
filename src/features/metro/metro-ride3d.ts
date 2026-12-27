@@ -56,7 +56,7 @@ import {
 import { getMetroConsistSpec } from './metro-line-profiles.ts'
 import { RIDE_LIGHTS } from '../city/city-atmosphere3d.ts'
 import { createCityEnvironment } from '../city/city-environment3d.ts'
-import { createLiveBusScene, toLiveVehicle, type LiveBus } from '../bmtc/bus-fleet3d.ts'
+import { createLiveBusScene, toLiveVehicle, type LiveBus } from '../transit/bus-fleet3d.ts'
 import { createDeckTraffic } from './metro-traffic3d.ts'
 import {
   createEvent3DSceneHost,
@@ -130,27 +130,26 @@ export type CreateRideMetroLayerOptions = {
   activeEventId?: string
   /** XYZ template of the satellite imagery shown on the ground, so that roofs match it. */
   imagery?: string
+  /** Optional city/operator-configured line color map used as fallback if missing from `linesById`. */
+  lineColors?: Readonly<Record<string, string>>
+  /** Optional fallback labels for nearby buses drawn on streets in the 3D scene. */
+  defaultBusLabel?: string
+  defaultBusDestination?: string
   getRideState: () => MetroRideRenderState | undefined
   onInitError?: (error: unknown) => void
-}
-
-const BMRCL_LINE_COLORS: Record<string, string> = {
-  purple: '#92278E',
-  green: '#4CAF47',
-  yellow: '#E2B100',
-  pink: '#E4317F',
 }
 
 function resolveLineColor(
   lineId: string | undefined,
   linesById: Map<string, MetroLine>,
   fallback?: string,
+  lineColors?: Readonly<Record<string, string>>,
 ): string {
   if (lineId) {
     const fromMap = linesById.get(lineId)?.color
     if (fromMap) return fromMap
-    const canonical = BMRCL_LINE_COLORS[lineId]
-    if (canonical) return canonical
+    const configured = lineColors?.[lineId]
+    if (configured) return configured
   }
   return fallback ?? '#168567'
 }
@@ -970,7 +969,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
     }
 
     // Track-aware subdivided stations + English/Kannada signage + straddle/portal transitions
-    const lineColor = resolveLineColor(track.lineId, linesById, track.color)
+    const lineColor = resolveLineColor(track.lineId, linesById, track.color, options.lineColors)
     const edgeMat = getLineEdgeMaterial(track.lineId, lineColor)
     const legStations: StationSceneEntry[] = []
     const canopyPosts: { x: number; y: number; z: number; angle: number }[] = []
@@ -1452,6 +1451,8 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
   const liveBuses = createLiveBusScene(city.group, tracker, {
     fogUniforms: city.atmosphere.fogUniforms,
     colorGrading: city.colorGrading,
+    defaultLabel: options.defaultBusLabel,
+    defaultDestination: options.defaultBusDestination,
   })
   // The city draws the real streets that run below the viaducts
   infraMats.roadGround.visible = false
@@ -1473,7 +1474,12 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
   }
 
   // Namma Metro consist pool (shared geometries & per-line stripe materials)
-  const initialLineColor = resolveLineColor(tracks[0]?.lineId, linesById, tracks[0]?.color)
+  const initialLineColor = resolveLineColor(
+    tracks[0]?.lineId,
+    linesById,
+    tracks[0]?.color,
+    options.lineColors,
+  )
   const destLedTexture = trackTex(createDestinationLedTexture('NAMMA METRO'))
   const defaultDestLedTexture = trackTex(createDestinationLedTexture('NAMMA METRO'))
   const contactShadowTexture = trackTex(createContactShadowTexture())
@@ -1487,7 +1493,7 @@ export function createRideMetroLayer(options: CreateRideMetroLayerOptions): Cust
     if (existing) return existing
     const mat = trackMat(
       new THREE.MeshPhysicalMaterial({
-        color: resolveLineColor(lineId, linesById, initialLineColor),
+        color: resolveLineColor(lineId, linesById, initialLineColor, options.lineColors),
         roughness: 0.28,
         metalness: 0.28,
         clearcoat: 0.9,

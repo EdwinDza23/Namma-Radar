@@ -1,4 +1,7 @@
+import type { CityId, TransitMode } from './models/city.ts'
 import type { RideCamera } from './tracking.ts'
+
+export type { CityId, TransitMode }
 
 export type TransportMode = 'bmtc' | 'metro'
 
@@ -137,4 +140,64 @@ export function isModeResponseCurrent(
   activeEpoch: number,
 ): boolean {
   return expectedMode === activeMode && expectedEpoch === activeEpoch
+}
+
+export function isCityResponseCurrent(
+  expectedCityId: CityId,
+  expectedCityEpoch: number,
+  activeCityId: CityId,
+  activeCityEpoch: number,
+): boolean {
+  return expectedCityId === activeCityId && expectedCityEpoch === activeCityEpoch
+}
+
+export function isCityAndModeResponseCurrent(
+  expectedCityId: CityId,
+  expectedCityEpoch: number,
+  expectedMode: TransportMode,
+  expectedModeEpoch: number,
+  activeCityId: CityId,
+  activeCityEpoch: number,
+  activeMode: TransportMode,
+  activeModeEpoch: number,
+): boolean {
+  return (
+    isCityResponseCurrent(expectedCityId, expectedCityEpoch, activeCityId, activeCityEpoch) &&
+    isModeResponseCurrent(expectedMode, expectedModeEpoch, activeMode, activeModeEpoch)
+  )
+}
+
+export type CitySessionState<TPreferences = Record<string, unknown>> = {
+  cityId: CityId
+  cityEpoch: number
+  mode: TransportMode
+  modeEpoch: number
+  preferences: TPreferences
+  transient: ModeTransientState
+}
+
+export function switchCitySessionState<TPreferences>(
+  current: CitySessionState<TPreferences>,
+  nextCityId: CityId,
+  nextDefaultMode: TransportMode = DEFAULT_TRANSPORT_MODE,
+): CitySessionState<TPreferences> {
+  if (current.cityId === nextCityId) return current
+  return {
+    cityId: nextCityId,
+    cityEpoch: current.cityEpoch + 1,
+    mode: nextDefaultMode,
+    modeEpoch: current.modeEpoch + 1,
+    preferences: current.preferences,
+    transient: createEmptyTransientState(),
+  }
+}
+
+/** Maps generic normalized `TransitMode` to the legacy shell `TransportMode`. */
+export function transitModeToShellMode(mode: TransitMode): TransportMode {
+  return mode === 'metro' ? 'metro' : 'bmtc'
+}
+
+/** Maps legacy shell `TransportMode` to generic normalized `TransitMode`. */
+export function shellModeToTransitMode(mode: TransportMode): TransitMode {
+  return mode === 'metro' ? 'metro' : 'bus'
 }

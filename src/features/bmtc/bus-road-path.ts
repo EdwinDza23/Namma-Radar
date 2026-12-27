@@ -1,28 +1,34 @@
-/** Flat metres around central Bengaluru; the error across the city is under 0.3%. */
-const REF_LAT = 12.9716
-const REF_LON = 77.5946
-const METERS_PER_DEG_LAT = 111_195
-const METERS_PER_DEG_LON = METERS_PER_DEG_LAT * Math.cos((REF_LAT * Math.PI) / 180)
+import {
+  createEquirectangularProjection,
+  headingDifference,
+  headingOf,
+  type EquirectangularProjection,
+} from '../../core/geo.ts'
+
+/** Default flat metres around central Bengaluru; pass a city projection for other cities. */
+const DEFAULT_ROAD_PROJECTION = createEquirectangularProjection(12.9716, 77.5946)
 /** Roads bend at points; looking this far either way turns a bus through a corner, not at it. */
 const HEADING_REACH_METERS = 7
 
 export type MapPoint = { x: number; y: number }
 
-export function toMapPoint(lat: number, lon: number): MapPoint {
-  return { x: (lon - REF_LON) * METERS_PER_DEG_LON, y: (lat - REF_LAT) * METERS_PER_DEG_LAT }
+export function toMapPoint(
+  lat: number,
+  lon: number,
+  projection: EquirectangularProjection = DEFAULT_ROAD_PROJECTION,
+): MapPoint {
+  return projection.toLocal(lat, lon)
 }
 
-export function toLatLon(x: number, y: number): { lat: number; lon: number } {
-  return { lat: REF_LAT + y / METERS_PER_DEG_LAT, lon: REF_LON + x / METERS_PER_DEG_LON }
+export function toLatLon(
+  x: number,
+  y: number,
+  projection: EquirectangularProjection = DEFAULT_ROAD_PROJECTION,
+): { lat: number; lon: number } {
+  return projection.toGeo(x, y)
 }
 
-export function headingOf(dx: number, dy: number): number {
-  return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360
-}
-
-export function headingDifference(a: number, b: number): number {
-  return Math.abs(((((a - b) % 360) + 540) % 360) - 180)
-}
+export { headingOf, headingDifference }
 
 /** Shapes turn corners in a single point; a bus needs a curve. */
 const CORNER_METERS = 11
@@ -33,10 +39,13 @@ export type RoadPath = { xs: number[]; ys: number[]; along: number[]; length: nu
 
 export type RoadPosition = { along: number; distance: number; heading: number }
 
-export function buildRoadPath(line: readonly (readonly [lon: number, lat: number])[]): RoadPath {
+export function buildRoadPath(
+  line: readonly (readonly [lon: number, lat: number])[],
+  projection: EquirectangularProjection = DEFAULT_ROAD_PROJECTION,
+): RoadPath {
   const points: MapPoint[] = []
   for (const [lon, lat] of line) {
-    const point = toMapPoint(lat, lon)
+    const point = toMapPoint(lat, lon, projection)
     const last = points.at(-1)
     if (!last || Math.hypot(point.x - last.x, point.y - last.y) >= 0.05) points.push(point)
   }

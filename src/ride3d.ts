@@ -14,7 +14,7 @@ import {
 import { createShaderGate } from './core/shader-gate.ts'
 import type { RideCamera, RideLightingMode } from './core/tracking.ts'
 import type { WeatherCondition } from './core/weather.ts'
-import { createLiveBusScene, toLiveVehicle, type LiveBus } from './features/bmtc/bus-fleet3d.ts'
+import { createLiveBusScene, toLiveVehicle, type LiveBus } from './features/transit/bus-fleet3d.ts'
 import {
   createBusRoadScene,
   type BusRoad,
@@ -52,6 +52,7 @@ export function createRideBusLayer(
   onInitError?: (error: unknown) => void,
   /** XYZ template of the satellite imagery shown on the ground, so that roofs match it. */
   imagery?: string,
+  busLabels?: { defaultLabel?: string; defaultDestination?: string },
 ): CustomLayerInterface {
   const scene = new THREE.Scene()
   const world = new THREE.Group()
@@ -59,7 +60,12 @@ export function createRideBusLayer(
   const tracker = createThreeResourceTracker()
   const fogUniforms = createVolumetricFogUniforms()
   const colorGrading = createColorGradingUniforms()
-  const buses = createLiveBusScene(world, tracker, { fogUniforms, colorGrading })
+  const buses = createLiveBusScene(world, tracker, {
+    fogUniforms,
+    colorGrading,
+    defaultLabel: busLabels?.defaultLabel,
+    defaultDestination: busLabels?.defaultDestination,
+  })
   const sightline = createSightlineClip()
   const shaders = createShaderGate()
 

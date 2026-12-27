@@ -1,6 +1,46 @@
-import type { Network, Route, Stop } from '../../types.ts'
+import { getCityOperators, getCityProviders, getDatasetPath } from '../../cities/config-service.ts'
+import { getDefaultCity } from '../../cities/index.ts'
+import type { City, DataProvider, StopNameNormalizationRule } from '../../core/models/index.ts'
+import {
+  collectStopNameRules,
+  loadCityDataset,
+  type CityLoaderContext,
+} from '../../core/transit/index.ts'
+import { cityCacheManager } from '../../data/cache.ts'
+import type { Network, Pattern, Route, Stop } from '../../types.ts'
 import { forEachInSlices, yieldToMain } from '../../core/main-thread.ts'
 import { buildStopPlaces, makeStopPlace, type StopPlace } from './bmtc-helpers.ts'
+
+export interface BusManifestSource {
+  name: string
+  url: string
+  license: string
+  attribution: string
+}
+
+export interface BusNetworkManifest {
+  cityId: string
+  builtAt: string
+  schema: number
+  license: string
+  sources: BusManifestSource[]
+  bounds: { south: number; west: number; north: number; east: number }
+  counts: {
+    routes: number
+    stops: number
+    patterns: number
+    shapes: number
+    places: number
+    sourceRoutes?: number
+    skippedRoutes?: number
+    totalStopRefs?: number
+    mappedStopRefs?: number
+    unmatchedStopNames?: number
+  }
+  limitations: string[]
+  skippedRoutes?: { number: string; description: string; mappedStops: number }[]
+  unmatchedStops?: string[]
+}
 
 /** Everything the page needs to list routes and name live buses. */
 export type BusRoutes = {
@@ -15,6 +55,12 @@ export type BusStops = {
   stopMap: Map<string, Stop>
   places: StopPlace[]
   placeByStopId: Map<string, StopPlace>
+}
+
+export interface BusNetworkLoaderOptions extends CityLoaderContext {
+  city?: City
+  provider?: DataProvider
+  stopNameRules?: readonly StopNameNormalizationRule[]
 }
 
 type PackedRoute = [
@@ -38,13 +84,16 @@ export type PackedBusStops = {
   places: PackedPlace[]
 }
 
-export function packBusNetwork(network: Network): {
+export function packBusNetwork(
+  network: Network,
+  options?: { stopNameRules?: readonly StopNameNormalizationRule[] },
+): {
   routes: PackedBusRoutes
   stops: PackedBusStops
 } {
   const routeIndexes = new Map(network.routes.map((route, index) => [route.id, index]))
   const stopIndexes = new Map(network.stops.map((stop, index) => [stop.id, index]))
-  const { places } = buildStopPlaces(network.stops)
+  const { places } = buildStopPlaces(network.stops, { stopNameRules: options?.stopNameRules })
   const { schema, builtAt } = network
   return {
     routes: {
@@ -100,6 +149,7 @@ export function unpackBusRoutes(packed: PackedBusRoutes): BusRoutes {
 export async function unpackBusStops(
   packed: PackedBusStops,
   { builtAt, routes }: BusRoutes,
+  options?: { stopNameRules?: readonly StopNameNormalizationRule[] },
 ): Promise<BusStops> {
   if (packed.builtAt !== builtAt) throw new Error('Bus stops and routes are from different imports')
   const stops: Stop[] = []
@@ -116,6 +166,7 @@ export async function unpackBusStops(
     const place = makeStopPlace(
       memberIndexes.map((index) => stops[index]!),
       near,
+      { stopNameRules: options?.stopNameRules },
     )
     places.push(place)
     for (const stop of place.members) placeByStopId.set(stop.id, place)
@@ -123,20 +174,128 @@ export async function unpackBusStops(
   return { stops, stopMap, places, placeByStopId }
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error(`Network data returned ${response.status}`)
-  return (await response.json()) as T
+function resolveBusStaticProvider(city: City, explicit?: DataProvider): DataProvider | undefined {
+  if (explicit) return explicit
+  return getCityProviders(city.id, { mode: 'bus', enabledOnly: true }).find(
+    (provider) => provider.kind === 'gtfs_static',
+  )
 }
 
-export async function loadBusRoutes(signal?: AbortSignal): Promise<BusRoutes> {
-  return unpackBusRoutes(await fetchJson<PackedBusRoutes>('/data/bus/routes.json', signal))
+function resolveStopRules(
+  city: City,
+  explicit?: readonly StopNameNormalizationRule[],
+): readonly StopNameNormalizationRule[] {
+  if (explicit !== undefined) return explicit
+  return collectStopNameRules(getCityOperators(city.id, { mode: 'bus' }), 'bus')
 }
 
-export async function loadBusStops(routes: BusRoutes, signal?: AbortSignal): Promise<BusStops> {
-  const packed = await fetchJson<PackedBusStops>('/data/bus/stops.json', signal)
+export async function loadBusRoutes(
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<BusRoutes> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  const url = getDatasetPath(city, 'busRoutes')
+  const packed = await loadCityDataset<PackedBusRoutes>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'bus-routes',
+    url,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Network data',
+  })
+  return unpackBusRoutes(packed)
+}
+
+export async function loadBusStops(
+  routes: BusRoutes,
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<BusStops> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  const url = getDatasetPath(city, 'busStops')
+  const packed = await loadCityDataset<PackedBusStops>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'bus-stops',
+    url,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Network data',
+  })
   await yieldToMain()
-  const stops = await unpackBusStops(packed, routes)
+  const stops = await unpackBusStops(packed, routes, {
+    stopNameRules: resolveStopRules(city, options?.stopNameRules),
+  })
   signal?.throwIfAborted()
   return stops
+}
+
+/**
+ * Loads one lazy stop-pattern bucket through the shared city/provider-scoped loader.
+ */
+export async function loadBusPatternBucket(
+  bucket: number,
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<Pattern[]> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  const patternsBase = getDatasetPath(city, 'busPatternsBase')
+  const padded = String(bucket).padStart(2, '0')
+  return loadCityDataset<Pattern[]>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: `bus-patterns-${padded}`,
+    url: patternsBase ? `${patternsBase}/${padded}.json` : undefined,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Route patterns',
+  })
+}
+
+/**
+ * Loads the city's static bus dataset manifest (sources, license, counts, limitations,
+ * skipped routes, and unmapped stop names). Returns `undefined` with zero network requests
+ * when no manifest is configured for the city.
+ */
+export async function loadBusManifest(
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<BusNetworkManifest | undefined> {
+  const city = options?.city ?? getDefaultCity()
+  const url = getDatasetPath(city, 'busManifest')
+  if (!url) return undefined
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  return loadCityDataset<BusNetworkManifest>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'bus-manifest',
+    url,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Dataset manifest',
+  })
 }

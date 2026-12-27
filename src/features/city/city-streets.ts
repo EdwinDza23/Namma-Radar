@@ -1,3 +1,6 @@
+import { getCityProjection } from '../../cities/config-service.ts'
+import type { LocalProjection } from '../../core/geo.ts'
+import type { City, CityId } from '../../core/models/index.ts'
 import { createRoadNetwork, fromCityPoint, toCityPoint, type RoadNetwork } from './city-roads.ts'
 import { CITY_TILE_ZOOM, sharedCityTiles, type CityTileSource } from './city-tiles.ts'
 
@@ -34,8 +37,12 @@ function mercatorTile(lat: number, lon: number) {
   }
 }
 
-export function createCityStreets(tiles: CityTileSource): CityStreets {
-  const network = createRoadNetwork()
+export function createCityStreets(
+  tiles: CityTileSource,
+  options?: { projection?: LocalProjection },
+): CityStreets {
+  const network = createRoadNetwork(options?.projection)
+  const projection = options?.projection
   const shifts = new Map<string, { shift: number; atMs: number }>()
 
   return {
@@ -69,7 +76,7 @@ export function createCityStreets(tiles: CityTileSource): CityStreets {
     },
     inLane(id, pose, nowMs) {
       const { lat, lon, bearing, speedMps = 0 } = pose
-      const point = toCityPoint(lat, lon)
+      const point = toCityPoint(lat, lon, projection)
       const angle = (bearing * Math.PI) / 180
       const dx = Math.sin(angle)
       const dy = Math.cos(angle)
@@ -96,14 +103,31 @@ export function createCityStreets(tiles: CityTileSource): CityStreets {
         if (match || known) shifts.set(id, { shift, atMs: nowMs })
         if (shifts.size > 60) shifts.delete(shifts.keys().next().value!)
       }
-      return { ...pose, ...fromCityPoint(point.x - dy * shift, point.y + dx * shift) }
+      return { ...pose, ...fromCityPoint(point.x - dy * shift, point.y + dx * shift, projection) }
     },
   }
 }
 
-let shared: CityStreets | undefined
-/** The streets that both rides, their traffic and the camera agree on. */
-export function sharedCityStreets(): CityStreets {
-  shared ??= createCityStreets(sharedCityTiles())
-  return shared
+const sharedByCity = new Map<CityId, CityStreets>()
+
+/** City-partitioned streets graph that rides, traffic, and camera agree on. */
+export function sharedCityStreets(city?: City): CityStreets {
+  const key = city?.id ?? 'default'
+  let streets = sharedByCity.get(key)
+  if (!streets) {
+    streets = createCityStreets(sharedCityTiles(city), {
+      projection: city ? getCityProjection(city) : undefined,
+    })
+    sharedByCity.set(key, streets)
+  }
+  return streets
+}
+
+/** Clears cached city streets for one city or all cities. */
+export function clearCityStreetsCache(cityId?: CityId): void {
+  if (cityId) {
+    sharedByCity.delete(cityId)
+    return
+  }
+  sharedByCity.clear()
 }

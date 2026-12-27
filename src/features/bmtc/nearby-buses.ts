@@ -1,5 +1,5 @@
 import { geoDistanceMeters } from '../../core/tracking.ts'
-import type { Vehicle } from '../../types.ts'
+import { getVehicleKey, type Vehicle } from '../../types.ts'
 import { createBusMotionEngine, type BusMotionEngine } from './bus-motion.ts'
 import type { BusRoads } from './bus-roads.ts'
 
@@ -23,8 +23,9 @@ export function nearestBuses(
   const { radius, most, nowMs, except } = options
   const near: { vehicle: Vehicle; pose: Place; distance: number }[] = []
   for (const vehicle of vehicles) {
-    if (vehicle.id === except) continue
-    const pose = motion.poseAt(vehicle.id, nowMs)
+    const key = getVehicleKey(vehicle)
+    if (key === except || vehicle.id === except) continue
+    const pose = motion.poseAt(key, nowMs)
     const distance = pose ? geoDistanceMeters(pose, place) : Infinity
     if (pose && distance <= radius) near.push({ vehicle, pose, distance })
   }
@@ -94,7 +95,7 @@ export function followLiveBuses(options: {
         if (!controller.signal.aborted)
           motion.replan(
             performance.now(),
-            near.map(({ id }) => id),
+            near.map((vehicle) => getVehicleKey(vehicle)),
           )
       })
     },
