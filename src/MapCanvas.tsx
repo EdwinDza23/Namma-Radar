@@ -592,8 +592,6 @@ function shortestAngle(degrees: number) {
   return (((degrees % 360) + 540) % 360) - 180
 }
 
-/** Just before the stop layers appear, so their data is there in time. */
-const STOPS_LOAD_ZOOM = 12.5
 /** Buses are grouped below this zoom, so every bus must be in the data there. */
 const UNCLUSTERED_ZOOM = 13
 /** The whole of Bengaluru; the map cannot be zoomed out further. */
@@ -3061,13 +3059,17 @@ export function MapCanvas({
     const map = mapRef.current
     if (!ready || !map) return
     const source = map.getSource('stops') as GeoJSONSource | undefined
-    if (mode !== 'bmtc') {
+    if (mode !== 'bmtc' || stops.length === 0) {
       source?.setData(empty)
       return
     }
+    // Clear previous city's stops immediately while zoomed out above the threshold.
+    if (map.getZoom() < activeCity.map.stopsLoadZoom) {
+      source?.setData(empty)
+    }
     // No stop is drawn on the city view, so thousands of them are only sent once someone zooms in
     const showStops = () => {
-      if (map.getZoom() < STOPS_LOAD_ZOOM) return
+      if (map.getZoom() < activeCity.map.stopsLoadZoom) return
       map.off('zoom', showStops)
       source?.setData(
         pointCollection(stops, (stop) => ({
@@ -3082,7 +3084,7 @@ export function MapCanvas({
     return () => {
       map.off('zoom', showStops)
     }
-  }, [mode, ready, stops])
+  }, [activeCity.map.stopsLoadZoom, mode, ready, stops])
 
   useEffect(() => {
     if (!ready) return

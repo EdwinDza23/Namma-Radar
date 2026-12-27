@@ -19,8 +19,9 @@ const patternsDir = new URL('patterns/', outDir)
 
 const BBOX = { south: 12.68, west: 74.65, north: 13.15, east: 75.1 }
 const BUCKETS = 32
-const DEFAULT_ROUTE_COLOR = '#0f766e'
-const EXPRESS_ROUTE_COLOR = '#1d4ed8'
+// Stored without a leading "#" to match packed Bengaluru Route.color convention.
+const DEFAULT_ROUTE_COLOR = '0f766e'
+const EXPRESS_ROUTE_COLOR = '1d4ed8'
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = []

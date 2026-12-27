@@ -456,6 +456,254 @@ a:focus-visible {
   color: #dcebe4;
 }
 
+.operator-provenance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.provenance-license-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #d5e0d9;
+  background: #f6f9f7;
+  color: #3a5448;
+  font-size: 10px;
+  font-weight: 600;
+}
+.route-schedule-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px dashed #d3dfd7;
+  background: #f9fbfa;
+  color: #3b4f45;
+}
+.route-schedule-card svg {
+  flex: none;
+  margin-top: 1px;
+  color: #5b7267;
+}
+.route-schedule-card strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1f332a;
+}
+.route-schedule-card small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #5a6d63;
+}
+.stop-status-card {
+  margin-top: 14px;
+}
+.operator-filter-section {
+  margin-top: 14px;
+}
+.operator-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.operator-filter-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d3dfd7;
+  background: #ffffff;
+  color: #2c4338;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.operator-filter-chip:hover {
+  background: #f2f7f4;
+  border-color: #aac3b5;
+}
+.operator-filter-chip.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+.operator-filter-chip.is-pending {
+  border-style: dashed;
+}
+.operator-chip-status {
+  font-weight: 500;
+  opacity: 0.85;
+}
+.operator-filter-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #53665d;
+}
+.manifest-coverage-card {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #dbe4de;
+  background: #f7faf8;
+  color: #263b30;
+}
+.manifest-coverage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+.manifest-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.manifest-stats-grid > div {
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid #e1e8e3;
+  background: #ffffff;
+}
+.manifest-stats-grid dt {
+  font-size: 10px;
+  color: #5d7066;
+}
+.manifest-stats-grid dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #17231f;
+}
+.manifest-limitations {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #4f6258;
+}
+.manifest-limitations li + li {
+  margin-top: 3px;
+}
+.unmapped-stops-section {
+  margin-top: 10px;
+}
+.unmapped-stops-toggle {
+  width: 100%;
+  text-align: center;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.unmapped-stops-drawer {
+  margin-top: 8px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid #dce5de;
+  background: #ffffff;
+}
+.unmapped-stops-note {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #5a6d63;
+}
+.unmapped-stops-filter {
+  width: 100%;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+  border-radius: 7px;
+  border: 1px solid #cfdcd3;
+  background: #f9fbfa;
+  color: #17231f;
+  font-size: 11px;
+}
+.unmapped-stops-list {
+  margin: 0;
+  padding-left: 16px;
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #3a4e44;
+}
+.unmapped-stops-empty {
+  list-style: none;
+  margin-left: -16px;
+  color: #6b7d74;
+}
+.footer-source-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dark .provenance-license-tag {
+  background: #1a2d26;
+  border-color: #2f4a3f;
+  color: #b7d0c4;
+}
+.dark .route-schedule-card {
+  background: #13211c;
+  border-color: #283f36;
+  color: #c5dad0;
+}
+.dark .route-schedule-card strong {
+  color: #eaf3ee;
+}
+.dark .route-schedule-card small,
+.dark .operator-filter-note,
+.dark .manifest-limitations,
+.dark .unmapped-stops-note {
+  color: #9cb4a8;
+}
+.dark .operator-filter-chip {
+  background: #14231e;
+  border-color: #2c443a;
+  color: #d7e7df;
+}
+.dark .operator-filter-chip:hover {
+  background: #1c312a;
+}
+.dark .operator-filter-chip.is-active {
+  background: #0f766e;
+  border-color: #14b8a6;
+  color: #ffffff;
+}
+.dark .manifest-coverage-card {
+  background: #12201b;
+  border-color: #243830;
+  color: #dcebe4;
+}
+.dark .manifest-stats-grid > div,
+.dark .unmapped-stops-drawer {
+  background: #182923;
+  border-color: #284037;
+}
+.dark .manifest-stats-grid dt {
+  color: #9ab2a6;
+}
+.dark .manifest-stats-grid dd {
+  color: #eff7f3;
+}
+.dark .unmapped-stops-filter {
+  background: #111e1a;
+  border-color: #2a4238;
+  color: #eaf3ee;
+}
+.dark .unmapped-stops-list {
+  color: #c6dbd1;
+}
+
 .search-wrap {
   position: relative;
   z-index: 6;

@@ -71,6 +71,8 @@ export interface CityDatasetPaths {
   busStops?: string
   busShapes?: string
   busPatternsBase?: string
+  busManifest?: string
+  busSchedules?: string
   metroNetwork?: string
   metroShapes?: string
   metroSchedules?: string

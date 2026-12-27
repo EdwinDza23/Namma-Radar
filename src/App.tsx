@@ -54,6 +54,7 @@ import {
   transitModeToShellMode,
   type TransportMode,
 } from './core/transport-mode'
+import { resolveRouteOperator } from './core/transit/index.ts'
 import { useCity } from './app/CityProvider.tsx'
 import { CitySwitcher } from './app/CitySwitcher.tsx'
 import {
@@ -77,8 +78,11 @@ import {
 import { BusDetailsPanel } from './features/bmtc/components/BusDetailsPanel'
 import type { BusPose } from './features/bmtc/bus-motion'
 import {
+  loadBusManifest,
+  loadBusPatternBucket,
   loadBusRoutes,
   loadBusStops,
+  type BusNetworkManifest,
   type BusRoutes,
   type BusStops,
 } from './features/bmtc/bus-network'
@@ -201,8 +205,13 @@ function formatMetroServiceEndLabel(secondsOfDay: number): string {
     : formatSecondsOfDay(secondsOfDay)
 }
 
+function normalizeHexColor(color: string | undefined, fallback = '158263'): string {
+  const cleaned = (color || fallback).trim().replace(/^#/, '')
+  return `#${cleaned || fallback}`
+}
+
 function RouteBadge({ route }: { route: Route }) {
-  const color = `#${route.color || '158263'}`
+  const color = normalizeHexColor(route.color)
   return (
     <span
       className="route-badge"
@@ -224,24 +233,26 @@ function liveBusLabel(count: number): string {
 function RouteRow({
   route,
   liveCount,
+  defaultSubtitle = 'BMTC route',
   onClick,
 }: {
   route: Route
   /** Left out until the live feed has connected. */
   liveCount?: number
+  defaultSubtitle?: string
   onClick: () => void
 }) {
   return (
     <button className="result-row route-result" onClick={onClick}>
       <RouteBadge route={route} />
       <span className="result-copy">
-        <strong>{route.name || 'BMTC route'}</strong>
+        <strong>{route.name || defaultSubtitle}</strong>
         {liveCount ? (
           <small className="live-count">
             <span className="live-dot" /> {liveBusLabel(liveCount)}
           </small>
         ) : (
-          <small>{liveCount === 0 ? 'No live bus right now' : 'BMTC route'}</small>
+          <small>{liveCount === 0 ? 'No live bus right now' : defaultSubtitle}</small>
         )}
       </span>
       <ArrowUpRight size={16} />
@@ -485,6 +496,7 @@ function App() {
     invalidRequestedCity,
     dismissFallbackNotice,
     operators: cityOperators,
+    providers: cityProviders,
     canTrackLiveBus,
     isModeEnabled,
     getDatasetUrl,
@@ -492,6 +504,27 @@ function App() {
   } = useCity()
   const hasMetro = isModeEnabled('metro')
   const busStaticReady = city.availability.busStatic === 'ready'
+  const busOperators = useMemo(
+    () => cityOperators.filter((op) => op.modes.includes('bus')),
+    [cityOperators],
+  )
+  const busStaticProvider = useMemo(
+    () => cityProviders.find((p) => p.modes.includes('bus') && p.enabled && p.kind === 'gtfs_static'),
+    [cityProviders],
+  )
+  const primaryBusOperator = useMemo(
+    () =>
+      resolveRouteOperator(busOperators, {}, {
+        mode: 'bus',
+        providerOperatorIds: busStaticProvider?.operatorIds,
+      }),
+    [busOperators, busStaticProvider],
+  )
+  const busLabel = primaryBusOperator?.shortName || `${city.name} Bus`
+  const routeRowSubtitle = canTrackLiveBus
+    ? `${busLabel} route`
+    : `${primaryBusOperator?.shortName ?? city.name} · static route`
+  const hasBusSchedules = Boolean(getDatasetUrl('busSchedules'))
   const cityPatternsBase = getDatasetUrl('busPatternsBase')
   const cityServiceTypes = useMemo(
     () => getServiceTypesForOperators(cityOperators),
@@ -589,6 +622,10 @@ function App() {
 
   const [busRoutes, setBusRoutes] = useState<BusRoutes>()
   const [busStops, setBusStops] = useState<BusStops>()
+  const [busManifest, setBusManifest] = useState<BusNetworkManifest>()
+  const [activeOperatorId, setActiveOperatorId] = useState('')
+  const [showUnmappedStops, setShowUnmappedStops] = useState(false)
+  const [unmappedStopQuery, setUnmappedStopQuery] = useState('')
   const [networkError, setNetworkError] = useState('')
   const [patternShards, setPatternShards] = useState<Record<number, Pattern[]>>({})
   const [patternErrors, setPatternErrors] = useState<Record<number, string>>({})
@@ -660,6 +697,7 @@ function App() {
     if (!busStaticReady) {
       setBusRoutes(undefined)
       setBusStops(undefined)
+      setBusManifest(undefined)
       setNetworkError('')
       return
     }
@@ -674,6 +712,21 @@ function App() {
       cityEpoch: requestCityEpoch,
       getCurrentEpoch: () => cityEpochRef.current,
     }
+    // Load manifest in parallel without blocking routes/stops rendering (zero requests if absent).
+    void loadBusManifest(controller.signal, loaderOpts).then(
+      (manifest) => {
+        if (
+          !manifest ||
+          controller.signal.aborted ||
+          activeCityIdRef.current !== requestCityId ||
+          cityEpochRef.current !== requestCityEpoch
+        ) {
+          return
+        }
+        setBusManifest(manifest)
+      },
+      () => undefined,
+    )
     loadBusRoutes(controller.signal, loaderOpts)
       .then((routes) => {
         if (
@@ -1377,6 +1430,45 @@ function App() {
   const routes = busRoutes?.routes ?? NO_ROUTES
   const routeMap = useMemo(() => new Map(routes.map((route) => [route.id, route])), [routes])
   const selectedRoute = routeMap.get(selectedRouteId)
+  const selectedRouteOperator = useMemo(
+    () =>
+      selectedRoute
+        ? resolveRouteOperator(busOperators, selectedRoute, {
+            mode: 'bus',
+            providerOperatorIds: busStaticProvider?.operatorIds,
+          })
+        : undefined,
+    [busOperators, busStaticProvider, selectedRoute],
+  )
+  const routeOperatorCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const operator of busOperators) counts.set(operator.id, 0)
+    for (const route of routes) {
+      const op = resolveRouteOperator(busOperators, route, {
+        mode: 'bus',
+        providerOperatorIds: busStaticProvider?.operatorIds,
+      })
+      if (op) counts.set(op.id, (counts.get(op.id) ?? 0) + 1)
+    }
+    return counts
+  }, [busOperators, busStaticProvider, routes])
+  const operatorFilteredRoutes = useMemo(() => {
+    if (!activeOperatorId) return routes
+    return routes.filter((route) => {
+      const op = resolveRouteOperator(busOperators, route, {
+        mode: 'bus',
+        providerOperatorIds: busStaticProvider?.operatorIds,
+      })
+      return op?.id === activeOperatorId
+    })
+  }, [activeOperatorId, busOperators, busStaticProvider, routes])
+  const selectedOperatorFilter = busOperators.find((op) => op.id === activeOperatorId)
+  const unmappedStopNames = busManifest?.unmatchedStops ?? []
+  const matchedUnmappedStops = useMemo(() => {
+    const needle = unmappedStopQuery.trim().toLowerCase()
+    if (!needle) return unmappedStopNames
+    return unmappedStopNames.filter((name) => name.toLowerCase().includes(needle))
+  }, [unmappedStopNames, unmappedStopQuery])
   const selectedStop = placeByStopId.get(selectedStopId)
   const resolvedTheme = themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode
   const mapVehicles = useMemo(() => {
@@ -1452,13 +1544,12 @@ function App() {
     const requestCityId = activeCityIdRef.current
     const requestCityEpoch = cityEpochRef.current
     patternRequests.current.add(bucket)
-    fetch(`${cityPatternsBase}/${String(bucket).padStart(2, '0')}.json`, {
-      signal: controller.signal,
+    loadBusPatternBucket(bucket, controller.signal, {
+      city,
+      provider: busStaticProvider,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
     })
-      .then((response) => {
-        if (!response.ok) throw new Error(`Route patterns returned ${response.status}`)
-        return response.json() as Promise<Pattern[]>
-      })
       .then((data) => {
         if (activeCityIdRef.current !== requestCityId || cityEpochRef.current !== requestCityEpoch) {
           return
@@ -1479,7 +1570,7 @@ function App() {
         patternRequests.current.delete(bucket)
       })
     return () => controller.abort()
-  }, [cityPatternsBase, patternErrors, patternShards, selectedRoute?.patternBucket])
+  }, [busStaticProvider, city, cityPatternsBase, patternErrors, patternShards, selectedRoute?.patternBucket])
 
   useEffect(() => {
     if (!routePatterns.length || routePatterns.some((pattern) => pattern.id === selectedPatternId))
@@ -1723,7 +1814,10 @@ function App() {
         .slice(0, LANDING_ROUTE_ROWS),
     [liveBusCounts, routeMap],
   )
-  const matchedRoutes = useMemo(() => filterBmtcRoutes(routes, query), [query, routes])
+  const matchedRoutes = useMemo(
+    () => filterBmtcRoutes(operatorFilteredRoutes, query),
+    [operatorFilteredRoutes, query],
+  )
   const matchedStops = useMemo(() => filterBmtcStops(stopPlaces, query), [query, stopPlaces])
 
   const originSuggestions = useMemo(() => {
@@ -1853,6 +1947,10 @@ function App() {
     setNetworkError('')
     setBusRoutes(undefined)
     setBusStops(undefined)
+    setBusManifest(undefined)
+    setActiveOperatorId('')
+    setShowUnmappedStops(false)
+    setUnmappedStopQuery('')
     setPatternShards({})
     setPatternErrors({})
     setShapeMap(undefined)
@@ -2214,11 +2312,12 @@ function App() {
           [...buckets].map(async (bucket) => {
             if (shards[bucket]) return
             if (!cityPatternsBase) return
-            const response = await fetch(`${cityPatternsBase}/${String(bucket).padStart(2, '0')}.json`, {
-              signal: controller.signal,
+            shards[bucket] = await loadBusPatternBucket(bucket, controller.signal, {
+              city,
+              provider: busStaticProvider,
+              cityEpoch: cityEpochRef.current,
+              getCurrentEpoch: () => cityEpochRef.current,
             })
-            if (!response.ok) throw new Error(`Route patterns returned ${response.status}`)
-            shards[bucket] = (await response.json()) as Pattern[]
           }),
         )
         return [...buckets]
@@ -2493,10 +2592,16 @@ function App() {
         <div className="brand-mark">
           <Radio size={22} />
         </div>
-        <h1>Couldn’t open the BMTC network</h1>
+        <h1>Couldn’t open the {city.name} bus network</h1>
         <p>{networkError}</p>
         <p>
-          Build the static data with <code>npm run data:import</code> and reload.
+          {canTrackLiveBus ? (
+            <>
+              Build the static data with <code>npm run data:import</code> and reload.
+            </>
+          ) : (
+            <>Check that the static dataset is present and reload.</>
+          )}
         </p>
       </main>
     )
@@ -2874,7 +2979,7 @@ function App() {
               <Search className="search-icon" size={18} />
               <input
                 ref={bmtcSearchInputRef}
-                aria-label="Search BMTC bus routes or stops"
+                aria-label={`Search ${busLabel} bus routes or stops`}
                 placeholder="Search bus number or stop"
                 value={query}
                 onChange={(event) => {
@@ -2930,6 +3035,7 @@ function App() {
                           <RouteRow
                             key={route.id}
                             route={route}
+                            defaultSubtitle={routeRowSubtitle}
                             liveCount={
                               feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined
                             }
@@ -3047,10 +3153,31 @@ function App() {
                     <div className="route-title">
                       <RouteBadge route={selectedRoute} />
                       <div>
-                        <span className="eyebrow">BMTC BUS ROUTE</span>
-                        <h1>{selectedRoute.name || 'Bengaluru service'}</h1>
+                        <span className="eyebrow">
+                          {selectedRouteOperator
+                            ? `${selectedRouteOperator.shortName.toUpperCase()} BUS ROUTE`
+                            : `${city.branding.cityTag} BUS ROUTE`}
+                        </span>
+                        <h1>{selectedRoute.name || `${city.name} service`}</h1>
                       </div>
                     </div>
+                    {!canTrackLiveBus && selectedRouteOperator && (
+                      <div className="operator-provenance-row">
+                        <span className="city-static-operator-chip">
+                          {selectedRouteOperator.shortName} ·{' '}
+                          {selectedRouteOperator.dataVerified
+                            ? 'Verified operator data'
+                            : selectedRouteOperator.type === 'private'
+                              ? 'Community-mapped (unverified)'
+                              : 'Pending verification'}
+                        </span>
+                        {busStaticProvider?.license && (
+                          <span className="provenance-license-tag">
+                            {busStaticProvider.license}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {routePatterns.length > 1 && (
                       <label className="direction-select">
                         <span>Direction and stop pattern</span>
@@ -3107,6 +3234,11 @@ function App() {
                         {loadingShapes && (
                           <span className="geometry-note">Loading route shape…</span>
                         )}
+                        {!loadingShapes && !shapeError && !selectedPattern.shapeId && (
+                          <span className="geometry-note">
+                            Stop-to-stop sequence shown (road-snapped geometry unavailable).
+                          </span>
+                        )}
                         {shapeError && (
                           <>
                             <span className="geometry-note">
@@ -3144,6 +3276,18 @@ function App() {
                         </small>
                       </div>
                     </div>
+                    {!hasBusSchedules && !canTrackLiveBus && (
+                      <div className="route-schedule-card" role="status">
+                        <Clock3 size={17} aria-hidden="true" />
+                        <div>
+                          <strong>Timetable unavailable</strong>
+                          <small>
+                            No verified departure times, frequencies, or operating calendars are
+                            included in this static dataset.
+                          </small>
+                        </div>
+                      </div>
+                    )}
                     {selectedPattern && (
                       <>
                         <div className="stops-heading">
@@ -3191,63 +3335,92 @@ function App() {
                     </button>
                   </div>
                   <section className="stop-detail">
-                    <span className="eyebrow">BUS STOP</span>
+                    <span className="eyebrow">
+                      {!canTrackLiveBus ? 'VERIFIED BUS STOP' : 'BUS STOP'}
+                    </span>
                     <h1>{selectedStop.name}</h1>
                     <p>
-                      {selectedStop.routes.length} BMTC routes serve this stop
+                      {selectedStop.routes.length}{' '}
+                      {selectedStop.routes.length === 1 ? 'route serves' : 'routes serve'} this
+                      stop
                       {selectedStop.members.length > 1 ? ', in all directions' : ''}.
                     </p>
+                    {!canTrackLiveBus && busStaticProvider && (
+                      <div className="operator-provenance-row">
+                        <span className="provenance-license-tag">
+                          Source: © OpenStreetMap contributors (ODbL 1.0)
+                        </span>
+                      </div>
+                    )}
                     {locating && <div className="subtle-note">Finding your location…</div>}
                     {location && (
                       <div className="subtle-note">
-                        Your location is shown on the map. Nearby bus distances are approximate.
+                        Your location is shown on the map.
+                        {canTrackLiveBus ? ' Nearby bus distances are approximate.' : ''}
                       </div>
                     )}
-                    <div className="stops-heading">
-                      <span>Live buses nearby</span>
-                      <small>
-                        Within 1.5 km · updated{' '}
-                        {secondsOld === undefined ? 'when available' : ago(secondsOld)}
-                      </small>
-                    </div>
-                    {nearbyVehicles.length ? (
-                      <div className="nearby-list">
-                        {nearbyVehicles.map(({ vehicle, distance }) => {
-                          const route = routeMap.get(vehicle.routeId)
-                          return (
-                            <button
-                              key={vehicle.id}
-                              className="nearby-bus"
-                              onClick={() => handleVehicleId(vehicle.id)}
-                            >
-                              <RouteBadge
-                                route={
-                                  route ?? {
-                                    id: vehicle.routeId,
-                                    number: 'Bus',
-                                    name: '',
-                                    color: '158263',
-                                    patternCount: 0,
-                                    patternBucket: 0,
-                                  }
-                                }
-                              />
-                              <span>
-                                <strong>{route?.name || 'BMTC bus'}</strong>
-                                <small>
-                                  {Math.round(distance)} m away ·{' '}
-                                  {ago(Math.max(0, clock / 1000 - vehicle.timestamp))}
-                                </small>
-                              </span>
-                              <ArrowUpRight size={15} />
-                            </button>
-                          )
-                        })}
-                      </div>
+                    {canTrackLiveBus ? (
+                      <>
+                        <div className="stops-heading">
+                          <span>Live buses nearby</span>
+                          <small>
+                            Within 1.5 km · updated{' '}
+                            {secondsOld === undefined ? 'when available' : ago(secondsOld)}
+                          </small>
+                        </div>
+                        {nearbyVehicles.length ? (
+                          <div className="nearby-list">
+                            {nearbyVehicles.map(({ vehicle, distance }) => {
+                              const route = routeMap.get(vehicle.routeId)
+                              return (
+                                <button
+                                  key={vehicle.id}
+                                  className="nearby-bus"
+                                  onClick={() => handleVehicleId(vehicle.id)}
+                                >
+                                  <RouteBadge
+                                    route={
+                                      route ?? {
+                                        id: vehicle.routeId,
+                                        number: 'Bus',
+                                        name: '',
+                                        color: '158263',
+                                        patternCount: 0,
+                                        patternBucket: 0,
+                                      }
+                                    }
+                                  />
+                                  <span>
+                                    <strong>{route?.name || `${busLabel} bus`}</strong>
+                                    <small>
+                                      {Math.round(distance)} m away ·{' '}
+                                      {ago(Math.max(0, clock / 1000 - vehicle.timestamp))}
+                                    </small>
+                                  </span>
+                                  <ArrowUpRight size={15} />
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <div className="empty-card">
+                            <BusFront size={19} />
+                            <span>No recent bus positions near this stop.</span>
+                          </div>
+                        )}
+                      </>
                     ) : (
-                      <div className="empty-card">
-                        <BusFront size={19} />
-                        <span>No recent bus positions near this stop.</span>
+                      <div className="route-live-card stop-status-card" role="status">
+                        <div className="live-card-icon">
+                          <BusFront size={19} />
+                        </div>
+                        <div>
+                          <strong>Live GPS &amp; timetable unavailable</strong>
+                          <small>
+                            Showing verified static routes serving this stop. No authorized live
+                            tracking or departure timetable is available for {city.name}.
+                          </small>
+                        </div>
                       </div>
                     )}
                     <div className="stops-heading route-list-title">
@@ -3264,6 +3437,7 @@ function App() {
                           <RouteRow
                             key={route.id}
                             route={route}
+                            defaultSubtitle={routeRowSubtitle}
                             liveCount={
                               feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined
                             }
@@ -3460,7 +3634,7 @@ function App() {
                     {journeyError && (
                       <div className="journey-error-box" role="status" aria-live="polite">
                         <p className="journey-message">{journeyError}</p>
-                        {journeyError === NO_JOURNEY_MESSAGE && (
+                        {journeyError === NO_JOURNEY_MESSAGE && hasMetro && (
                           <button
                             type="button"
                             className="inline-retry"
@@ -3589,7 +3763,7 @@ function App() {
                                 />
                                 <span>
                                   <strong>
-                                    {route?.number ? `Route ${route.number}` : 'BMTC bus'}
+                                    {route?.number ? `Route ${route.number}` : `${busLabel} bus`}
                                   </strong>
                                   <small>
                                     {Math.round(distance)} m away ·{' '}
@@ -3623,6 +3797,52 @@ function App() {
                       </div>
                     </section>
                   )}
+                  {!canTrackLiveBus && busOperators.length > 1 && (
+                    <section className="operator-filter-section" aria-label="Filter routes by operator">
+                      <div className="landing-section-title">
+                        <span>Operators</span>
+                        <small>Filter by operator</small>
+                      </div>
+                      <div className="operator-filter-chips" role="group" aria-label="Bus operators">
+                        <button
+                          type="button"
+                          className={`operator-filter-chip${activeOperatorId === '' ? ' is-active' : ''}`}
+                          aria-pressed={activeOperatorId === ''}
+                          onClick={() => setActiveOperatorId('')}
+                        >
+                          All ({routes.length})
+                        </button>
+                        {busOperators.map((operator) => {
+                          const count = routeOperatorCounts.get(operator.id) ?? 0
+                          const isSelected = activeOperatorId === operator.id
+                          return (
+                            <button
+                              key={operator.id}
+                              type="button"
+                              className={`operator-filter-chip${isSelected ? ' is-active' : ''}${count === 0 ? ' is-pending' : ''}`}
+                              aria-pressed={isSelected}
+                              onClick={() => setActiveOperatorId(isSelected ? '' : operator.id)}
+                              title={operator.notes}
+                            >
+                              {operator.shortName} ({count})
+                              {!operator.dataVerified && (
+                                <span className="operator-chip-status">
+                                  {count === 0 ? ' · pending' : ' · community'}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {selectedOperatorFilter && (
+                        <p className="operator-filter-note">
+                          <strong>{selectedOperatorFilter.name}</strong> —{' '}
+                          {selectedOperatorFilter.notes ??
+                            'Live tracking is unavailable for this operator.'}
+                        </p>
+                      )}
+                    </section>
+                  )}
                   <div className="landing-section-title">
                     <span>
                       {busiestLiveRoutes.length ? 'Live on the road now' : 'Browse routes'}
@@ -3630,7 +3850,9 @@ function App() {
                     <small>
                       {busiestLiveRoutes.length
                         ? 'Routes with the most live buses'
-                        : 'All BMTC routes'}
+                        : selectedOperatorFilter
+                          ? `${selectedOperatorFilter.shortName} (${operatorFilteredRoutes.length})`
+                          : `All ${busLabel} routes`}
                     </small>
                   </div>
                   <div className="route-list">
@@ -3638,6 +3860,15 @@ function App() {
                       Array.from({ length: LANDING_ROUTE_ROWS }, (_, row) => (
                         <RouteRowPlaceholder key={row} />
                       ))}
+                    {busRoutes && operatorFilteredRoutes.length === 0 && selectedOperatorFilter && (
+                      <div className="empty-card">
+                        <BusFront size={19} />
+                        <span>
+                          No verified {selectedOperatorFilter.shortName} routes are included in this
+                          static dataset yet.
+                        </span>
+                      </div>
+                    )}
                     {(busiestLiveRoutes.length
                       ? busiestLiveRoutes
                       : matchedRoutes.slice(0, LANDING_ROUTE_ROWS)
@@ -3645,16 +3876,100 @@ function App() {
                       <RouteRow
                         key={route.id}
                         route={route}
+                        defaultSubtitle={routeRowSubtitle}
                         liveCount={feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined}
                         onClick={() => openRoute(route)}
                       />
                     ))}
                   </div>
+                  {!canTrackLiveBus && busManifest && (
+                    <section className="manifest-coverage-card" aria-label="Static dataset coverage">
+                      <div className="manifest-coverage-header">
+                        <strong>Dataset coverage &amp; limitations</strong>
+                        <span className="provenance-license-tag">{busManifest.license}</span>
+                      </div>
+                      <dl className="manifest-stats-grid">
+                        <div>
+                          <dt>Routes</dt>
+                          <dd>
+                            {busManifest.counts.routes}
+                            {busManifest.counts.skippedRoutes
+                              ? ` (${busManifest.counts.skippedRoutes} skipped)`
+                              : ''}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Verified stops</dt>
+                          <dd>{busManifest.counts.stops}</dd>
+                        </div>
+                        <div>
+                          <dt>Mapped refs</dt>
+                          <dd>
+                            {busManifest.counts.mappedStopRefs ?? '—'}/
+                            {busManifest.counts.totalStopRefs ?? '—'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Road shapes</dt>
+                          <dd>{busManifest.counts.shapes}</dd>
+                        </div>
+                      </dl>
+                      {busManifest.limitations.length > 0 && (
+                        <ul className="manifest-limitations">
+                          {busManifest.limitations.map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {unmappedStopNames.length > 0 && (
+                        <div className="unmapped-stops-section">
+                          <button
+                            type="button"
+                            className="inline-retry unmapped-stops-toggle"
+                            aria-expanded={showUnmappedStops}
+                            onClick={() => setShowUnmappedStops((open) => !open)}
+                          >
+                            {showUnmappedStops ? 'Hide' : 'View'} {unmappedStopNames.length}{' '}
+                            unmapped stops (no coordinates)
+                          </button>
+                          {showUnmappedStops && (
+                            <div className="unmapped-stops-drawer">
+                              <p className="unmapped-stops-note">
+                                These stop names appear in the community route list without
+                                verified OpenStreetMap coordinates. They are intentionally omitted
+                                from the map rather than guessed.
+                              </p>
+                              <input
+                                type="search"
+                                className="unmapped-stops-filter"
+                                placeholder="Filter unmapped stop names"
+                                aria-label="Filter unmapped stop names"
+                                value={unmappedStopQuery}
+                                onChange={(e) => setUnmappedStopQuery(e.target.value)}
+                              />
+                              <ul className="unmapped-stops-list">
+                                {matchedUnmappedStops.map((name) => (
+                                  <li key={name}>{name}</li>
+                                ))}
+                                {matchedUnmappedStops.length === 0 && (
+                                  <li className="unmapped-stops-empty">
+                                    No unmapped stops match “{unmappedStopQuery}”.
+                                  </li>
+                                )}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
                   <div className="data-note">
                     <Radio size={15} />
                     <span>
-                      Live positions come from a public community feed. Timings and coverage can
-                      vary.
+                      {canTrackLiveBus
+                        ? 'Live positions come from a public community feed. Timings and coverage can vary.'
+                        : busStaticProvider?.attribution ??
+                          'Static community-compiled network only. No live GPS or official timetable is connected.'}
                     </span>
                   </div>
                     </>
@@ -3669,13 +3984,23 @@ function App() {
                   ? `${routeCount} routes · ${placeCount} stops`
                   : `${city.name} · static data pending`}
               </span>
-              <a
-                href="https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Data and credits <ArrowUpRight size={12} />
-              </a>
+              {busManifest?.sources?.length ? (
+                <span className="footer-source-links">
+                  {busManifest.sources.map((src) => (
+                    <a key={src.url} href={src.url} target="_blank" rel="noreferrer" title={src.attribution}>
+                      {src.license.replace(' License', '')} <ArrowUpRight size={11} />
+                    </a>
+                  ))}
+                </span>
+              ) : (
+                <a
+                  href="https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Data and credits <ArrowUpRight size={12} />
+                </a>
+              )}
             </footer>
           </>
         )}
@@ -3832,7 +4157,7 @@ function App() {
         )}
 
       <div className="map-top-controls">
-        {transportMode === 'bmtc' && (
+        {transportMode === 'bmtc' && city.features.hasSessionReplay && (
           <Button
             variant="outline"
             className="map-time-trigger"

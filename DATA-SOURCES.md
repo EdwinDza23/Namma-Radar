@@ -63,3 +63,14 @@ Lines that are not open are kept apart in `public/data/metro/planned-network.jso
 History, train and speed facts for the open lines are in `src/features/metro/metro-line-profiles.ts`. Each one is marked as published, reported or our own estimate, and links to its source where there is one. Train positions and speeds in the app are simulated from the timetable. They are not BMRCL telemetry.
 
 Station-to-station Metro base fare slabs (`public/data/metro/fares-gtfs.json`) are combined with versioned ticketing policies in `public/data/metro/fares.json` verified against [BMRCL Official Tickets](https://english.bmrc.co.in/tickets/). Displayed Metro fares are estimates and Namma Radar does not issue Metro tickets.
+
+## Mangaluru static bus network
+
+The bundled Mangaluru static snapshot (`public/data/cities/mangaluru/bus/`, compiled by `scripts/build_mangaluru_static.ts`) uses **only permissively licensed open data** — the unlicensed Chalo / `production.zophop.com` / `reclaimchennai/India_GTFS` Mangaluru feed is explicitly excluded:
+
+| What | Source | Licence |
+| --- | --- | --- |
+| Route numbers, descriptions, and ordered stop names (`177` emitted routes; `2` skipped) | [mrkushalsm/Mangalore-Bus-Routes](https://github.com/mrkushalsm/Mangalore-Bus-Routes) | **MIT License** (© 2025 Kushal Sonnad Math) |
+| Verified bus stop coordinates (`148` stops with `osmId` provenance) | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass / Nominatim) | **ODbL 1.0** (© OpenStreetMap contributors) |
+
+Known limitations: **98 unmapped stop names** are omitted rather than assigned guessed coordinates; **`shapes.json` is empty** (no fabricated road-snapped geometry); **no official timetables, fares, or KSRTC urban separation** are included; **no authorized public live GPS feed** exists for Mangaluru (`busRealtime: 'unavailable'`). See [MANGALURU_NETWORK_INTEGRATION.md](docs/architecture/MANGALURU_NETWORK_INTEGRATION.md).

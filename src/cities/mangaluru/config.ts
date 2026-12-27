@@ -40,6 +40,7 @@ export const MANGALURU_CITY: City = {
     busStops: '/data/cities/mangaluru/bus/stops.json',
     busShapes: '/data/cities/mangaluru/bus/shapes.json',
     busPatternsBase: '/data/cities/mangaluru/bus/patterns',
+    busManifest: '/data/cities/mangaluru/bus/manifest.json',
   },
   availability: {
     busStatic: 'ready',

@@ -143,6 +143,39 @@ export function findOperatorById(
 }
 
 /**
+ * Resolves the owning operator for a static route using:
+ * 1. An explicit `route.operatorId` match when present
+ * 2. The primary static provider's `operatorIds`
+ * 3. The first configured operator for the requested mode
+ */
+export function resolveRouteOperator(
+  operators: readonly TransitOperator[],
+  route: OperatorRouteLike & { operatorId?: string },
+  options?: {
+    mode?: TransitOperator['modes'][number]
+    providerOperatorIds?: readonly string[]
+  },
+): TransitOperator | undefined {
+  const mode = options?.mode ?? 'bus'
+  const candidates = operators.filter((operator) => operator.modes.includes(mode))
+  if (candidates.length === 0) return undefined
+
+  if (route.operatorId) {
+    const exact = findOperatorById(candidates, route.operatorId)
+    if (exact) return exact
+  }
+
+  if (options?.providerOperatorIds?.length) {
+    for (const providerOpId of options.providerOperatorIds) {
+      const matched = findOperatorById(candidates, providerOpId)
+      if (matched) return matched
+    }
+  }
+
+  return candidates[0]
+}
+
+/**
  * Resolves a vehicle's operator and service class purely from city operator metadata.
  * Non-default rules with explicit prefixes/keywords are evaluated before fallback classes,
  * preserving deterministic priority regardless of operator ordering.

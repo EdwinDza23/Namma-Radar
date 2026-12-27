@@ -7,9 +7,40 @@ import {
   type CityLoaderContext,
 } from '../../core/transit/index.ts'
 import { cityCacheManager } from '../../data/cache.ts'
-import type { Network, Route, Stop } from '../../types.ts'
+import type { Network, Pattern, Route, Stop } from '../../types.ts'
 import { forEachInSlices, yieldToMain } from '../../core/main-thread.ts'
 import { buildStopPlaces, makeStopPlace, type StopPlace } from './bmtc-helpers.ts'
+
+export interface BusManifestSource {
+  name: string
+  url: string
+  license: string
+  attribution: string
+}
+
+export interface BusNetworkManifest {
+  cityId: string
+  builtAt: string
+  schema: number
+  license: string
+  sources: BusManifestSource[]
+  bounds: { south: number; west: number; north: number; east: number }
+  counts: {
+    routes: number
+    stops: number
+    patterns: number
+    shapes: number
+    places: number
+    sourceRoutes?: number
+    skippedRoutes?: number
+    totalStopRefs?: number
+    mappedStopRefs?: number
+    unmatchedStopNames?: number
+  }
+  limitations: string[]
+  skippedRoutes?: { number: string; description: string; mappedStops: number }[]
+  unmatchedStops?: string[]
+}
 
 /** Everything the page needs to list routes and name live buses. */
 export type BusRoutes = {
@@ -210,4 +241,61 @@ export async function loadBusStops(
   })
   signal?.throwIfAborted()
   return stops
+}
+
+/**
+ * Loads one lazy stop-pattern bucket through the shared city/provider-scoped loader.
+ */
+export async function loadBusPatternBucket(
+  bucket: number,
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<Pattern[]> {
+  const city = options?.city ?? getDefaultCity()
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  const patternsBase = getDatasetPath(city, 'busPatternsBase')
+  const padded = String(bucket).padStart(2, '0')
+  return loadCityDataset<Pattern[]>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: `bus-patterns-${padded}`,
+    url: patternsBase ? `${patternsBase}/${padded}.json` : undefined,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Route patterns',
+  })
+}
+
+/**
+ * Loads the city's static bus dataset manifest (sources, license, counts, limitations,
+ * skipped routes, and unmapped stop names). Returns `undefined` with zero network requests
+ * when no manifest is configured for the city.
+ */
+export async function loadBusManifest(
+  signal?: AbortSignal,
+  options?: BusNetworkLoaderOptions,
+): Promise<BusNetworkManifest | undefined> {
+  const city = options?.city ?? getDefaultCity()
+  const url = getDatasetPath(city, 'busManifest')
+  if (!url) return undefined
+  const provider = resolveBusStaticProvider(city, options?.provider)
+  return loadCityDataset<BusNetworkManifest>({
+    city,
+    cityId: city.id,
+    provider,
+    providerId: provider?.id,
+    datasetKey: 'bus-manifest',
+    url,
+    cache: options?.cache ?? cityCacheManager,
+    cityEpoch: options?.cityEpoch,
+    getCurrentEpoch: options?.getCurrentEpoch,
+    fetchImpl: options?.fetchImpl,
+    signal,
+    label: 'Dataset manifest',
+  })
 }
