@@ -6277,3 +6277,1518 @@ a:focus-visible {
     top: 62px !important;
   }
 }
+
+
+/* ==========================================================================
+   Namma Radar Cartographic UI System (Apple Maps-inspired)
+   Unified neutral surfaces, crisp hairlines, disciplined spacing & elevation.
+   ========================================================================== */
+
+:root {
+  --map-surface: rgba(255, 255, 253, 0.94);
+  --map-surface-solid: #fffffd;
+  --map-border: rgba(15, 23, 32, 0.1);
+  --map-divider: rgba(15, 23, 32, 0.08);
+  --map-ink: #1b242e;
+  --map-ink-muted: #5a6570;
+  --map-hover: rgba(15, 23, 32, 0.055);
+  --map-accent: #136e55;
+  --map-accent-soft: #e6f2ee;
+  --map-shadow:
+    0 4px 16px rgba(15, 23, 32, 0.09),
+    0 1px 3px rgba(15, 23, 32, 0.05);
+  --map-shadow-lg:
+    0 12px 32px rgba(15, 23, 32, 0.14),
+    0 2px 6px rgba(15, 23, 32, 0.06);
+  --map-radius: 12px;
+}
+
+.dark {
+  --map-surface: rgba(23, 29, 37, 0.92);
+  --map-surface-solid: #181f28;
+  --map-border: rgba(255, 255, 255, 0.11);
+  --map-divider: rgba(255, 255, 255, 0.08);
+  --map-ink: #edf1f5;
+  --map-ink-muted: #98a4b0;
+  --map-hover: rgba(255, 255, 255, 0.08);
+  --map-accent: #22a881;
+  --map-accent-soft: rgba(34, 168, 129, 0.18);
+  --map-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.42),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+  --map-shadow-lg:
+    0 16px 40px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+.app-shell {
+  background: #f5f4ef;
+}
+.dark .app-shell {
+  background: #13181e;
+}
+
+/* Explorer sidebar / mobile sheet: cleaner hairline & grounded shadow */
+.explorer {
+  background: rgba(255, 255, 253, 0.97);
+  border: 1px solid var(--map-border);
+  border-radius: 16px;
+  box-shadow: var(--map-shadow-lg);
+  backdrop-filter: blur(14px);
+}
+.dark .explorer {
+  background: rgba(21, 26, 33, 0.95);
+  border-color: var(--map-border);
+  box-shadow: var(--map-shadow-lg);
+}
+.explorer.is-collapsed {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.explorer.is-collapsed .brand-row {
+  min-height: 46px;
+}
+.explorer.is-collapsed .sidebar-toggle {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+/* Compact top status badge (neutral cartographic pill, not heavy tinted green) */
+.map-status {
+  top: 14px;
+  min-height: 32px;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid var(--map-border) !important;
+  border-radius: 999px;
+  background: var(--map-surface) !important;
+  box-shadow: var(--map-shadow);
+  color: var(--map-ink-muted) !important;
+  backdrop-filter: blur(12px);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.map-status strong {
+  color: var(--map-ink) !important;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.dark .map-status {
+  border-color: var(--map-border) !important;
+  background: var(--map-surface) !important;
+  color: var(--map-ink-muted) !important;
+}
+.dark .map-status strong {
+  color: var(--map-ink) !important;
+}
+.status-pip {
+  width: 7px;
+  height: 7px;
+  background: #c9923a;
+}
+.status-pip.live {
+  background: #1c9a71;
+  box-shadow: 0 0 0 3px rgba(28, 154, 113, 0.16);
+}
+
+/* Top-right clock & appearance bar */
+.map-top-controls {
+  top: 14px;
+  right: 16px;
+  gap: 7px;
+}
+.map-time-trigger {
+  min-width: 122px;
+  height: 38px !important;
+  padding: 0 11px !important;
+  border: 1px solid var(--map-border) !important;
+  border-radius: var(--map-radius) !important;
+  background: var(--map-surface) !important;
+  color: var(--map-ink) !important;
+  box-shadow: var(--map-shadow);
+  backdrop-filter: blur(12px);
+}
+.map-time-trigger:hover {
+  background: var(--map-surface-solid) !important;
+}
+.map-time-trigger strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--map-ink) !important;
+}
+.map-time-trigger > span {
+  margin-left: -4px;
+  color: var(--map-ink-muted) !important;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.theme-controls {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--map-border) !important;
+  border-radius: var(--map-radius);
+  background: var(--map-surface) !important;
+  box-shadow: var(--map-shadow);
+  backdrop-filter: blur(12px);
+}
+.theme-button {
+  width: 30px !important;
+  height: 30px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  color: var(--map-ink-muted) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.theme-button:hover {
+  color: var(--map-ink) !important;
+  background: var(--map-hover) !important;
+}
+.theme-button[data-variant='default'] {
+  color: #ffffff !important;
+  background: var(--map-accent) !important;
+}
+.dark .map-time-trigger,
+.dark .theme-controls {
+  border-color: var(--map-border) !important;
+  background: var(--map-surface) !important;
+}
+.dark .theme-button[data-variant='outline'] {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.dark .theme-button[data-variant='outline']:hover {
+  background: var(--map-hover) !important;
+}
+.dark .theme-button[data-variant='default'] {
+  color: #ffffff !important;
+  background: var(--map-accent) !important;
+}
+
+/* Right-side Apple Maps-style floating control rail */
+.map-control-rail {
+  top: auto;
+  bottom: 52px;
+  right: 16px;
+  gap: 8px;
+  transform: none;
+}
+.map-control-group {
+  border: 1px solid var(--map-border) !important;
+  border-radius: var(--map-radius);
+  background: var(--map-surface) !important;
+  box-shadow: var(--map-shadow);
+  backdrop-filter: blur(12px);
+}
+.map-control-button {
+  width: 40px !important;
+  height: 40px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: var(--map-ink) !important;
+  background: transparent !important;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.map-control-button + .map-control-button {
+  border-top: 1px solid var(--map-divider) !important;
+}
+.map-control-button:hover {
+  color: var(--map-accent) !important;
+  background: var(--map-hover) !important;
+}
+.map-control-button.is-active {
+  color: var(--map-accent) !important;
+  background: var(--map-accent-soft) !important;
+}
+.map-dimension-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.map-compass-dial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 90ms linear;
+}
+.dark .map-control-group {
+  border-color: var(--map-border) !important;
+  background: var(--map-surface) !important;
+}
+.dark .map-control-button {
+  color: var(--map-ink) !important;
+}
+.dark .map-control-button:hover {
+  color: #ffffff !important;
+  background: var(--map-hover) !important;
+}
+.dark .map-control-button.is-active {
+  color: #6ee0ba !important;
+  background: var(--map-accent-soft) !important;
+}
+
+/* Map Layers Selector Popover */
+.map-layers-popover {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  top: auto;
+  width: 264px;
+  padding: 12px;
+  border: 1px solid var(--map-border);
+  border-radius: 14px;
+  color: var(--map-ink);
+  background: var(--map-surface-solid);
+  box-shadow: var(--map-shadow-lg);
+}
+.map-layers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-left: 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.map-layers-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--map-ink-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.map-layers-close:hover {
+  color: var(--map-ink);
+  background: var(--map-hover);
+}
+.map-layers-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.map-layer-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--map-ink);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.map-layer-tile:hover:not(:disabled) {
+  background: var(--map-hover);
+}
+.map-layer-tile.is-selected {
+  border-color: var(--map-accent);
+  background: var(--map-accent-soft);
+}
+.map-layer-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.map-layer-swatch {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--map-border);
+  color: #24363f;
+}
+.map-layer-swatch.swatch-explore {
+  background: linear-gradient(135deg, #f5f4ef 0%, #f5f4ef 48%, #cee4be 48%, #cee4be 76%, #9ed0ee 76%);
+}
+.map-layer-swatch.swatch-transit {
+  background: linear-gradient(135deg, #f2f2ee 0%, #f2f2ee 58%, #e3ecdd 58%, #e3ecdd 80%, #bed9ea 80%);
+}
+.map-layer-swatch.swatch-satellite {
+  background: linear-gradient(135deg, #273e2f 0%, #37513c 45%, #1d3c52 100%);
+  color: #f4f7fa;
+}
+.dark .map-layer-swatch.swatch-explore {
+  background: linear-gradient(135deg, #1b222c 0%, #1b222c 48%, #1d3a2c 48%, #1d3a2c 76%, #143652 76%);
+  color: #e4eaf0;
+}
+.dark .map-layer-swatch.swatch-transit {
+  background: linear-gradient(135deg, #141a21 0%, #141a21 58%, #182e24 58%, #182e24 80%, #102a40 80%);
+  color: #cdd5de;
+}
+.map-layer-tile strong {
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.map-layer-tile small {
+  display: none;
+}
+.map-layers-divider {
+  height: 1px;
+  margin: 10px 0;
+  background: var(--map-divider);
+}
+.map-layers-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-layer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--map-ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.map-layer-toggle:hover:not(:disabled) {
+  background: var(--map-hover);
+}
+.map-layer-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.map-layer-toggle-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--map-ink-muted);
+  background: var(--map-hover);
+}
+.map-layer-toggle-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.map-layer-toggle-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.map-layer-toggle-copy small {
+  font-size: 10.5px;
+  color: var(--map-ink-muted);
+}
+.map-layer-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--map-border);
+  color: #ffffff;
+  background: transparent;
+}
+.map-layer-check.is-on {
+  border-color: var(--map-accent);
+  background: var(--map-accent);
+}
+
+/* Bottom filter docks (BMTC service filter + Metro network status bar) */
+.service-filter {
+  bottom: 16px;
+  padding: 4px;
+  border: 1px solid var(--map-border) !important;
+  border-radius: var(--map-radius);
+  background: var(--map-surface) !important;
+  box-shadow: var(--map-shadow);
+  backdrop-filter: blur(12px);
+}
+.service-filter-item {
+  min-height: 30px !important;
+  padding-inline: 10px !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--map-ink) !important;
+  font-size: 11.5px !important;
+  font-weight: 550;
+}
+.service-filter-item:hover {
+  border-color: var(--map-border) !important;
+  background: var(--map-hover) !important;
+}
+.service-filter-item[data-state='on'] {
+  border-color: rgba(19, 110, 85, 0.35) !important;
+  color: #0e4a38 !important;
+  background: var(--map-accent-soft) !important;
+  box-shadow: none !important;
+}
+.service-count {
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--map-ink-muted);
+  background: var(--map-hover);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.metro-legend-trigger {
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--map-ink);
+  background: transparent;
+  font-size: 11.5px;
+}
+.metro-legend-trigger:hover,
+.metro-legend-trigger.is-active {
+  color: var(--map-accent);
+  border-color: rgba(19, 110, 85, 0.32);
+  background: var(--map-accent-soft);
+}
+.dark .service-filter {
+  border-color: var(--map-border) !important;
+  background: var(--map-surface) !important;
+}
+.dark .service-filter-item {
+  border-color: transparent !important;
+  color: var(--map-ink) !important;
+  background: transparent !important;
+}
+.dark .service-filter-item:hover {
+  border-color: var(--map-border) !important;
+  background: var(--map-hover) !important;
+}
+.dark .service-filter-item[data-state='on'] {
+  border-color: rgba(66, 198, 155, 0.4) !important;
+  color: #e6faf2 !important;
+  background: var(--map-accent-soft) !important;
+}
+.dark .service-count {
+  color: var(--map-ink-muted) !important;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Tooltips (bus cluster & metro station) */
+.stop-cluster-tooltip {
+  padding: 6px 10px;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+  color: var(--map-ink-muted);
+  background: var(--map-surface-solid);
+  box-shadow: var(--map-shadow);
+  font-size: 11.5px;
+  backdrop-filter: blur(10px);
+}
+.stop-cluster-tooltip strong {
+  color: var(--map-ink);
+  font-weight: 650;
+}
+.stop-cluster-tooltip::after {
+  border-right-color: var(--map-border);
+  border-bottom-color: var(--map-border);
+  background: var(--map-surface-solid);
+}
+.dark .stop-cluster-tooltip {
+  border-color: var(--map-border);
+  color: var(--map-ink-muted);
+  background: var(--map-surface-solid);
+}
+.dark .stop-cluster-tooltip strong {
+  color: var(--map-ink);
+}
+.dark .stop-cluster-tooltip::after {
+  border-right-color: var(--map-border);
+  border-bottom-color: var(--map-border);
+  background: var(--map-surface-solid);
+}
+
+/* Attribution pill */
+.maplibregl-ctrl-bottom-right {
+  bottom: 10px !important;
+  right: 16px !important;
+}
+.maplibregl-ctrl-attrib {
+  border: 1px solid var(--map-border) !important;
+  border-radius: 8px !important;
+  background: var(--map-surface) !important;
+  color: var(--map-ink-muted) !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 32, 0.08) !important;
+}
+.dark .maplibregl-ctrl-attrib a {
+  color: #8cc2eb !important;
+}
+
+/* Mobile responsive overhaul — eliminates top-bar overlap on 390px screens */
+@media (max-width: 700px) {
+  .explorer {
+    border-radius: 18px 18px 14px 14px;
+  }
+  .explorer:not(.is-collapsed)::before {
+    content: '';
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: 7px auto 0;
+    border-radius: 999px;
+    background: rgba(15, 23, 32, 0.16);
+  }
+  .dark .explorer:not(.is-collapsed)::before {
+    background: rgba(255, 255, 255, 0.22);
+  }
+  .map-top-controls {
+    top: 10px;
+    right: 10px;
+    left: auto;
+    gap: 5px;
+  }
+  .map-time-trigger {
+    min-width: 0;
+    height: 36px !important;
+    padding: 0 9px !important;
+    gap: 5px !important;
+  }
+  .map-time-trigger strong {
+    font-size: 12px;
+  }
+  .map-time-trigger > span {
+    display: none;
+  }
+  .theme-controls {
+    padding: 2px;
+    gap: 1px;
+  }
+  .theme-button {
+    width: 28px !important;
+    height: 30px !important;
+  }
+  /* Status pill sits cleanly on the top-left of the map — zero overlap with controls or sheet */
+  .map-status {
+    top: 52px;
+    left: 10px;
+    right: auto;
+    transform: none;
+    min-height: 26px;
+    padding: 0 9px;
+    font-size: 10px;
+    max-width: calc(100vw - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .map-status strong {
+    font-size: 10px;
+  }
+  .map-control-rail {
+    top: 86px;
+    bottom: auto;
+    right: 10px;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    transform: none;
+  }
+  .map-control-group {
+    flex-direction: row;
+    border-radius: 10px;
+  }
+  .map-control-button {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  .map-control-button + .map-control-button {
+    border-top: 0 !important;
+    border-left: 1px solid var(--map-divider) !important;
+  }
+  .map-layers-popover {
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(260px, calc(100vw - 20px));
+  }
+  .service-filter {
+    left: 8px;
+    right: 8px;
+    bottom: calc(min(64vh, 610px) + 12px);
+    max-width: none;
+    transform: none;
+  }
+}
+@media (max-width: 700px) {
+  .app-shell:has(.explorer.is-collapsed) .map-control-rail {
+    top: auto;
+    bottom: 42px;
+    right: 10px;
+    flex-direction: column;
+  }
+  .app-shell:has(.explorer.is-collapsed) .map-control-group {
+    flex-direction: column;
+  }
+  .app-shell:has(.explorer.is-collapsed) .map-control-button + .map-control-button {
+    border-left: 0 !important;
+    border-top: 1px solid var(--map-divider) !important;
+  }
+  .app-shell:has(.explorer.is-collapsed) .map-layers-popover {
+    right: calc(100% + 8px);
+    bottom: 0;
+    top: auto;
+  }
+  .app-shell:has(.explorer.is-collapsed) .map-status {
+    left: 64px;
+    top: 52px;
+  }
+  .app-shell:has(.explorer.is-collapsed) .service-filter {
+    bottom: 14px;
+  }
+}
+
+
+/* ==========================================================================
+   BMTC Navigation, Live Bus Details Panel & Follow/Pick Map Banners
+   ========================================================================== */
+
+.journey-quick-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: -4px 0 10px;
+}
+.journey-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--map-border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--map-ink-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.journey-chip:hover {
+  color: var(--map-ink);
+  border-color: rgba(15, 23, 32, 0.2);
+  background: #f4f6f5;
+}
+.journey-chip.is-active {
+  color: #ffffff;
+  border-color: var(--map-accent);
+  background: var(--map-accent);
+}
+.dark .journey-chip {
+  background: #17212c;
+  border-color: var(--map-border);
+  color: var(--map-ink-muted);
+}
+.dark .journey-chip:hover {
+  color: var(--map-ink);
+  background: #1e2a37;
+}
+.dark .journey-chip.is-active {
+  color: #ffffff;
+  border-color: var(--map-accent);
+  background: var(--map-accent);
+}
+
+.journey-trip {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  border: 1px solid var(--map-border);
+  border-radius: 11px;
+  padding: 4px;
+  background: #ffffff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.journey-trip.is-selected {
+  border-color: var(--map-accent);
+  box-shadow: 0 0 0 1px var(--map-accent);
+}
+.journey-trip-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 4px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.journey-trip-summary:hover {
+  background: #f4f7f5;
+}
+.journey-trip-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--map-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.journey-trip-meta strong {
+  color: var(--map-ink);
+  font-weight: 700;
+}
+.journey-change-note {
+  font-size: 10px;
+  font-weight: 600;
+  color: #a35c0a;
+}
+.dark .journey-trip {
+  background: #151d26;
+  border-color: var(--map-border);
+}
+.dark .journey-trip.is-selected {
+  border-color: var(--map-accent);
+  box-shadow: 0 0 0 1px var(--map-accent);
+}
+.dark .journey-trip-summary:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.dark .journey-change-note {
+  color: #f3b562;
+}
+
+/* Floating map pick & follow banners */
+.map-pick-banner,
+.map-follow-banner {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--map-border);
+  border-radius: 999px;
+  background: var(--map-surface-solid);
+  color: var(--map-ink);
+  box-shadow: var(--map-shadow-lg);
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (min-width: 701px) {
+  .app-shell:not(:has(.explorer.is-collapsed)) .map-pick-banner,
+  .app-shell:not(:has(.explorer.is-collapsed)) .map-follow-banner {
+    left: calc(50% + 200px);
+  }
+  .app-shell:not(:has(.explorer.is-collapsed)) .metro-filter-shell,
+  .app-shell:not(:has(.explorer.is-collapsed)) > .service-filter {
+    left: calc(50% + 185px);
+    max-width: calc(100vw - 555px);
+  }
+}
+@media (max-height: 500px) and (min-width: 701px) {
+  .map-control-rail {
+    top: 62px;
+    bottom: auto;
+    right: 14px;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    transform: none;
+  }
+  .map-control-group {
+    flex-direction: row;
+    border-radius: 10px;
+  }
+  .map-control-button {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .map-control-button + .map-control-button {
+    border-top: 0 !important;
+    border-left: 1px solid var(--map-divider) !important;
+  }
+  .map-layers-popover {
+    right: 0;
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+}
+.map-pick-banner {
+  top: 56px;
+}
+.map-follow-banner {
+  bottom: 62px;
+}
+.map-follow-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1c9a71;
+  box-shadow: 0 0 0 3px rgba(28, 154, 113, 0.2);
+}
+.map-pick-banner button,
+.map-follow-banner button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--map-border);
+  border-radius: 999px;
+  background: var(--map-hover);
+  color: var(--map-ink);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.map-pick-banner button:hover,
+.map-follow-banner button:hover {
+  background: var(--map-accent);
+  border-color: var(--map-accent);
+  color: #ffffff;
+}
+
+/* Interactive Bus Details Panel */
+.bus-detail-card {
+  padding: 4px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bus-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bus-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.bus-detail-badge {
+  flex: none;
+  min-width: 48px;
+  max-width: 118px;
+  height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--bus-accent, #136e55);
+  color: #ffffff;
+  font-family: 'Manrope Variable', Manrope, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bus-detail-title-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bus-detail-title-copy h1 {
+  margin: 0;
+  font-family: 'Manrope Variable', Manrope, sans-serif;
+  font-size: 19px;
+  line-height: 1.15;
+  font-weight: 780;
+  letter-spacing: -0.025em;
+  color: var(--map-ink);
+}
+.bus-freshness-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #136e55;
+  font-variant-numeric: tabular-nums;
+}
+.bus-freshness-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #1c9a71;
+}
+.bus-freshness-pill.is-delayed {
+  color: #a35c0a;
+}
+.bus-freshness-pill.is-delayed .bus-freshness-dot {
+  background: #d9821f;
+}
+.bus-freshness-pill.is-stale {
+  color: #a53c3c;
+}
+.bus-freshness-pill.is-stale .bus-freshness-dot {
+  background: #c74a4a;
+}
+.bus-detail-corridor {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--map-ink);
+}
+.bus-corridor-arrow {
+  margin: 0 6px;
+  color: var(--map-ink-muted);
+}
+.bus-detail-meta-ids {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--map-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bus-advisory {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+  background: #f6f7f8;
+  color: var(--map-ink-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.bus-advisory svg {
+  flex: none;
+  margin-top: 1px;
+}
+.bus-advisory.is-warn {
+  border-color: rgba(217, 130, 31, 0.35);
+  background: #fdf6ea;
+  color: #844a09;
+}
+.dark .bus-advisory {
+  background: #1a222b;
+}
+.dark .bus-advisory.is-warn {
+  border-color: rgba(243, 181, 98, 0.3);
+  background: rgba(217, 130, 31, 0.14);
+  color: #f3c47e;
+}
+
+.bus-next-spotlight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--map-border);
+  border-radius: 12px;
+  background: #f7f9f8;
+}
+.bus-next-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bus-next-eyebrow {
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: var(--map-accent);
+}
+.bus-next-copy strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--map-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bus-next-copy small {
+  font-size: 11px;
+  color: var(--map-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bus-next-open {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--map-ink);
+  cursor: pointer;
+}
+.bus-next-open:hover {
+  border-color: var(--map-accent);
+  color: var(--map-accent);
+}
+.dark .bus-next-spotlight {
+  background: #1a232d;
+}
+.dark .bus-next-open {
+  background: #141b23;
+}
+
+.bus-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bus-progress-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--map-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bus-progress-meta strong {
+  color: var(--map-ink);
+}
+.bus-progress-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 32, 0.09);
+}
+.dark .bus-progress-track {
+  background: rgba(255, 255, 255, 0.12);
+}
+.bus-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bus-accent, #136e55);
+  transition: width 350ms ease;
+}
+.bus-progress-thumb {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--bus-accent, #136e55);
+  transform: translate(-50%, -50%);
+  transition: left 350ms ease;
+}
+
+.bus-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.bus-telemetry-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid var(--map-border);
+  border-radius: 10px;
+  background: #f9fafb;
+  color: var(--map-ink-muted);
+  min-width: 0;
+}
+.bus-telemetry-cell svg {
+  flex: none;
+  margin-top: 2px;
+}
+.bus-telemetry-cell > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bus-telemetry-cell span {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--map-ink-muted);
+}
+.bus-telemetry-cell strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--map-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dark .bus-telemetry-cell {
+  background: #1a232d;
+}
+
+.bus-detail-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bus-detail-actions .primary-button,
+.bus-detail-actions .secondary-button {
+  margin-top: 0;
+  justify-content: center;
+  min-height: 38px;
+}
+.bus-open-route-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--map-ink-muted);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.bus-open-route-btn:hover {
+  color: var(--map-ink);
+  background: var(--map-hover);
+}
+
+.bus-stops-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bus-stop-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+.bus-stop-timeline::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: var(--map-divider);
+}
+.bus-stop-timeline li button {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.bus-stop-timeline li button:hover {
+  background: var(--map-hover);
+}
+.bus-stop-node {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  border: 2px solid var(--map-border);
+  color: #ffffff;
+}
+.bus-stop-node.is-completed {
+  background: #98a4ae;
+  border-color: #98a4ae;
+}
+.bus-stop-node.is-next {
+  border-color: var(--map-accent);
+  box-shadow: 0 0 0 3px rgba(19, 110, 85, 0.16);
+}
+.bus-stop-node.is-next .bus-stop-inner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--map-accent);
+}
+.bus-stop-node.is-upcoming .bus-stop-inner-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--map-ink-muted);
+}
+.bus-stop-node.is-origin {
+  border-color: #127a5d;
+}
+.bus-stop-node.is-dest {
+  border-color: #1d2935;
+}
+.dark .bus-stop-node {
+  background: #141b23;
+}
+.dark .bus-stop-node.is-completed {
+  background: #4e5d6b;
+  border-color: #4e5d6b;
+}
+.dark .bus-stop-node.is-dest {
+  border-color: #dce6f0;
+}
+
+.bus-stop-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bus-stop-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--map-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bus-stop-timeline li.is-completed .bus-stop-copy strong {
+  color: var(--map-ink-muted);
+  font-weight: 500;
+}
+.bus-stop-timeline li.is-next .bus-stop-copy strong {
+  color: var(--map-accent);
+  font-weight: 700;
+}
+.bus-stop-copy small {
+  font-size: 10.5px;
+  color: var(--map-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bus-stop-tag {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--map-accent-soft);
+  color: var(--map-accent);
+}
+.bus-stop-tag.is-end {
+  background: var(--map-hover);
+  color: var(--map-ink);
+}
+.bus-honesty-note {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--map-ink-muted);
+}
+
+
+/* ==========================================================================
+   Design System Standardization & De-AI Polish Layer
+   - Eliminates gratuitous gradients, glowing shadows, and excess blur.
+   - Standardizes radii, spacing, elevation, and legible typography floor.
+   - Styles Radix Popover, DropdownMenu & Switch portals consistently.
+   ========================================================================== */
+
+:root {
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 9px;
+  --ds-radius-lg: 12px;
+  --ds-radius-xl: 16px;
+  --ds-radius-pill: 999px;
+
+  --ds-status-live: #15805d;
+  --ds-status-warn: #a35c0a;
+  --ds-status-danger: #a53c3c;
+
+  --ds-elevation-1: 0 1px 2px rgba(15, 23, 32, 0.05);
+  --ds-elevation-2: 0 4px 14px rgba(15, 23, 32, 0.08), 0 1px 2px rgba(15, 23, 32, 0.04);
+  --ds-elevation-3: 0 12px 28px rgba(15, 23, 32, 0.13), 0 2px 6px rgba(15, 23, 32, 0.05);
+}
+
+.dark {
+  --ds-status-live: #34c295;
+  --ds-status-warn: #f0ae54;
+  --ds-status-danger: #e47474;
+
+  --ds-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --ds-elevation-2: 0 6px 18px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --ds-elevation-3: 0 16px 36px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Solid crisp explorer surface — removes unnecessary GPU blur on opaque panel */
+.explorer {
+  background: #ffffff;
+  border: 1px solid var(--map-border);
+  border-radius: var(--ds-radius-xl);
+  box-shadow: var(--ds-elevation-3);
+  backdrop-filter: none;
+}
+.dark .explorer {
+  background: #141a21;
+  border-color: var(--map-border);
+  box-shadow: var(--ds-elevation-3);
+  backdrop-filter: none;
+}
+
+/* Flatten gratuitous gradients on live cards */
+.route-live-card {
+  background: #f4f7f5 !important;
+  border: 1px solid var(--map-border);
+  border-radius: var(--ds-radius-lg);
+}
+.dark .route-live-card {
+  background: #19222b !important;
+  border-color: var(--map-border);
+}
+
+/* De-AI Metro Fleet Train Card: remove glows, gradients, clipart backdrop & excess radius */
+.mtc-card {
+  border-radius: var(--ds-radius-xl) !important;
+  border: 1px solid var(--map-border) !important;
+  background: var(--map-surface-solid) !important;
+  box-shadow: var(--ds-elevation-3) !important;
+  backdrop-filter: none !important;
+}
+.mtc-line-badge {
+  width: 46px !important;
+  height: 46px !important;
+  border-radius: var(--ds-radius-lg) !important;
+  font-size: 20px !important;
+  background: var(--metro-accent) !important;
+  box-shadow: none !important;
+}
+.mtc-progress-fill {
+  background: var(--metro-accent) !important;
+}
+.mtc-progress-thumb {
+  border-color: var(--metro-accent) !important;
+  box-shadow: none !important;
+}
+.mtc-btn-ride {
+  height: 40px !important;
+  border-radius: var(--ds-radius-md) !important;
+  background: #136e55 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+.mtc-btn-ride:hover:not(:disabled) {
+  background: #0f5a46 !important;
+  box-shadow: none !important;
+}
+.mtc-btn-follow,
+.mtc-btn-more {
+  height: 40px !important;
+  border-radius: var(--ds-radius-md) !important;
+  box-shadow: none !important;
+}
+.mtc-btn-more {
+  width: 40px !important;
+}
+.mtc-metric-card {
+  border: 1px solid var(--map-divider);
+  border-radius: var(--ds-radius-md) !important;
+  background: #f6f7f8;
+}
+.dark .mtc-metric-card {
+  background: #1c242e;
+  border-color: var(--map-divider);
+}
+.mtc-next-station {
+  border-radius: var(--ds-radius-lg) !important;
+  box-shadow: none !important;
+}
+.mtc-sim-pill {
+  background: rgba(15, 23, 32, 0.06) !important;
+  color: var(--map-ink-muted) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.05em !important;
+}
+.dark .mtc-sim-pill {
+  background: rgba(255, 255, 255, 0.09) !important;
+  color: #b7c2cd !important;
+}
+
+/* Legible minimum typography floor (eliminate sub-10px micro-copy) */
+.eyebrow,
+.journey-heading small,
+.journey-field > label,
+.journey-suggestions small,
+.journey-results small,
+.journey-message,
+.feed-copy small,
+.landing-section-title small,
+.stops-heading small,
+.empty-nearby-buses,
+.bus-honesty-note {
+  font-size: 10.5px;
+}
+.journey-suggestions strong,
+.journey-results strong,
+.journey-submit,
+.feed-copy strong,
+.landing-section-title span,
+.stops-heading span {
+  font-size: 11.5px;
+}
+
+/* Refined Radix Popover portals for Map Layers & Metro Legend */
+.map-layers-popover-content {
+  width: 264px !important;
+  padding: 12px !important;
+  border: 1px solid var(--map-border) !important;
+  border-radius: 14px !important;
+  color: var(--map-ink) !important;
+  background: var(--map-surface-solid) !important;
+  box-shadow: var(--ds-elevation-3) !important;
+}
+.map-layer-toggle {
+  cursor: pointer;
+}
+.map-layer-toggle.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.metro-legend-radix-popover {
+  width: min(360px, calc(100vw - 24px)) !important;
+  padding: 12px !important;
+  border: 1px solid var(--map-border) !important;
+  border-radius: 14px !important;
+  color: var(--map-ink) !important;
+  background: var(--map-surface-solid) !important;
+  box-shadow: var(--ds-elevation-3) !important;
+}
+
+/* Calm purposeful motion restraint */
+.map-control-button,
+.map-layer-tile,
+.journey-chip,
+.journey-trip,
+.mtc-btn-ride,
+.mtc-btn-follow,
+.mtc-btn-more {
+  transition-duration: 140ms !important;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+}

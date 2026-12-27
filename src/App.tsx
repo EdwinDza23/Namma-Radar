@@ -38,7 +38,7 @@ import {
   X,
 } from 'lucide-react'
 import { RidePanel, type RideCamera, type RideLightingMode, type WindowSide } from './RidePanel'
-import { closestPattern, nextStopAlongRoute } from './routeProgress'
+import { closestPattern, computeBusTripProgress, nextStopAlongRoute } from './routeProgress'
 import { fetchVehicles } from './realtime'
 import type { Pattern, Route, Stop, Vehicle } from './types'
 import { serviceTypeFor, serviceTypes, type ServiceType } from './vehicleMarkers'
@@ -51,9 +51,12 @@ import {
 } from './core/transport-mode'
 import {
   commonBmtcRouteIds,
+  computeJourneyMetrics,
   distanceMeters,
   filterBmtcRoutes,
   filterBmtcStops,
+  findNearestStopPlace,
+  formatDistanceLabel,
   matchDirectBmtcJourneys,
   matchNearbyBmtcJourneys,
   matchOneChangeBmtcJourneys,
@@ -64,6 +67,7 @@ import {
   type VehicleSnapshot,
   type StopPlace,
 } from './features/bmtc/bmtc-helpers'
+import { BusDetailsPanel } from './features/bmtc/components/BusDetailsPanel'
 import type { BusPose } from './features/bmtc/bus-motion'
 import {
   loadBusRoutes,
@@ -279,46 +283,62 @@ function JourneyTrip({
   legs,
   stopMap,
   liveBusCounts,
+  isSelected,
+  onPreview,
   onOpenRoute,
 }: {
   legs: JourneyOption[]
   stopMap: Map<string, Stop>
   liveBusCounts: Map<string, number>
+  isSelected: boolean
+  onPreview: () => void
   onOpenRoute: (route: Route, patternId: string) => void
 }) {
-  const buses = legs.map(({ route, pattern, stopCount, walk }) => (
-    <button key={pattern.id} type="button" onClick={() => onOpenRoute(route, pattern.id)}>
-      <RouteBadge route={route} />
-      <span>
-        <strong>{route.name || `Route ${route.number}`}</strong>
-        <small>
-          {stopCount} {stopCount === 1 ? 'stop' : 'stops'} · {routeDirection(pattern, stopMap)}
-        </small>
-        {Boolean(liveBusCounts.get(route.id)) && (
-          <small className="live-count">
-            <span className="live-dot" /> {liveBusLabel(liveBusCounts.get(route.id)!)} on this route
-          </small>
-        )}
-        {walk && (
-          <small className="journey-walk">
-            Board at {stopMap.get(walk.boardStopId)?.name}
-            {formatWalk(walk.boardMeters)}. Get off at {stopMap.get(walk.alightStopId)?.name}
-            {formatWalk(walk.alightMeters)}.
-          </small>
-        )}
-      </span>
-      <ArrowUpRight size={15} />
-    </button>
-  ))
+  const metrics = useMemo(() => computeJourneyMetrics(legs, stopMap), [legs, stopMap])
   const changeStopId = legs[1]?.walk?.boardStopId
-  if (!changeStopId) return buses
-  const title = `Change at ${stopMap.get(changeStopId)?.name}`
+  const changeName = changeStopId ? stopMap.get(changeStopId)?.name : undefined
+  const summaryLabel = `${formatDistanceLabel(metrics.totalDistanceMeters)} · ~${metrics.estMinMinutes}–${metrics.estMaxMinutes} min est. · ${
+    metrics.transfers === 0 ? 'Direct' : `${metrics.transfers} change`
+  }`
+
   return (
-    <div className="journey-trip" role="group" aria-label={title}>
-      <p>
-        {title} · {legs.reduce((total, leg) => total + leg.stopCount, 0)} stops in total
-      </p>
-      {buses}
+    <div
+      className={`journey-trip${isSelected ? ' is-selected' : ''}`}
+      role="group"
+      aria-label={changeName ? `Change at ${changeName}` : `Direct route ${legs[0]?.route.number ?? ''}`}
+    >
+      <div className="journey-trip-summary" onClick={onPreview} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPreview() } }}>
+        <span className="journey-trip-meta">
+          <strong>{metrics.totalStops} stops</strong>
+          <span aria-hidden="true">·</span>
+          <span>{summaryLabel}</span>
+        </span>
+        {changeName && <small className="journey-change-note">Change at {changeName}</small>}
+      </div>
+      {legs.map(({ route, pattern, stopCount, walk }) => (
+        <button key={pattern.id} type="button" onClick={() => onOpenRoute(route, pattern.id)}>
+          <RouteBadge route={route} />
+          <span>
+            <strong>{route.name || `Route ${route.number}`}</strong>
+            <small>
+              {stopCount} {stopCount === 1 ? 'stop' : 'stops'} · {routeDirection(pattern, stopMap)}
+            </small>
+            {Boolean(liveBusCounts.get(route.id)) && (
+              <small className="live-count">
+                <span className="live-dot" /> {liveBusLabel(liveBusCounts.get(route.id)!)} on this route
+              </small>
+            )}
+            {walk && (
+              <small className="journey-walk">
+                Board at {stopMap.get(walk.boardStopId)?.name}
+                {formatWalk(walk.boardMeters)}. Get off at {stopMap.get(walk.alightStopId)?.name}
+                {formatWalk(walk.alightMeters)}.
+              </small>
+            )}
+          </span>
+          <ArrowUpRight size={15} />
+        </button>
+      ))}
     </div>
   )
 }
@@ -597,6 +617,9 @@ function App() {
   const [destinationStopId, setDestinationStopId] = useState('')
   const [activeJourneyField, setActiveJourneyField] = useState<'origin' | 'destination' | ''>('')
   const [journeyResults, setJourneyResults] = useState<JourneyOption[][]>([])
+  const [selectedJourneyKey, setSelectedJourneyKey] = useState('')
+  const [pickTarget, setPickTarget] = useState<'origin' | 'destination' | ''>('')
+  const pendingOriginFromGpsRef = useRef(false)
   const [journeyLoading, setJourneyLoading] = useState(false)
   const [journeyError, setJourneyError] = useState('')
 
@@ -1291,7 +1314,29 @@ function App() {
   }, [loadingShapes, selectedPattern, shapeMap, stopMap])
 
   // The panel describes the bus where it is drawn, so the distance counts down as it drives
+  const liveSelectedPose =
+    rideBusPose && (rideBusPose.vehicleId === rideVehicleId || rideBusPose.vehicleId === selectedVehicleId)
+      ? rideBusPose
+      : undefined
   const drawnRideBus = rideBusPose?.vehicleId === rideVehicleId ? rideBusPose : undefined
+  const selectedVehicleLive = useMemo(
+    () =>
+      selectedVehicle && liveSelectedPose?.vehicleId === selectedVehicle.id
+        ? { ...selectedVehicle, lat: liveSelectedPose.lat, lon: liveSelectedPose.lon }
+        : selectedVehicle,
+    [liveSelectedPose, selectedVehicle],
+  )
+  const selectedBusProgress = useMemo(
+    () =>
+      selectedVehicleLive
+        ? computeBusTripProgress(selectedPattern, routeLine, stopMap, selectedVehicleLive, {
+            nowSec: clock / 1000,
+            liveSpeedMps: liveSelectedPose?.speedMps,
+            liveHeading: liveSelectedPose?.bearing,
+          })
+        : undefined,
+    [clock, liveSelectedPose?.bearing, liveSelectedPose?.speedMps, routeLine, selectedPattern, selectedVehicleLive, stopMap],
+  )
   const nextRideStop = useMemo(
     () =>
       nextStopAlongRoute(
@@ -1306,13 +1351,144 @@ function App() {
   )
   const handleBusTelemetry = useCallback(
     (vehicleId: string, pose: BusPose, patternId?: string) => {
-      if (vehicleId !== rideVehicleId) return
+      if (vehicleId !== rideVehicleId && vehicleId !== selectedVehicleId) return
       setRideBusPose({ vehicleId, ...pose })
-      // The bus may start its return trip during the ride
-      if (patternId) setSelectedPatternId(patternId)
+      // The bus may start its return trip during the ride or while tracked
+      if (patternId && vehicleId === rideVehicleId) setSelectedPatternId(patternId)
     },
-    [rideVehicleId],
+    [rideVehicleId, selectedVehicleId],
   )
+  const previewedJourney = useMemo(() => {
+    if (!selectedJourneyKey || selectedRouteId || selectedVehicleId) return undefined
+    return journeyResults.find(
+      (legs) => legs.map(({ pattern }) => pattern.id).join('+') === selectedJourneyKey,
+    )
+  }, [journeyResults, selectedJourneyKey, selectedRouteId, selectedVehicleId])
+  const previewJourneyLine = useMemo(() => {
+    if (!previewedJourney?.length) return undefined
+    const coords: [number, number][] = []
+    for (const leg of previewedJourney) {
+      const encoded = shapeMap?.[leg.pattern.shapeId]
+      const legLine = encoded
+        ? decodePolyline(encoded)
+        : leg.pattern.stopIds
+            .map((id) => stopMap.get(id))
+            .filter((s): s is Stop => Boolean(s))
+            .map((s) => [s.lon, s.lat] as [number, number])
+      if (leg.walk && legLine.length > 1) {
+        const board = stopMap.get(leg.walk.boardStopId)
+        const alight = stopMap.get(leg.walk.alightStopId)
+        if (board && alight) {
+          const nearest = (target: Stop) => {
+            let best = 0
+            let bestD = Infinity
+            legLine.forEach(([lon, lat], i) => {
+              const d = (lon - target.lon) ** 2 + (lat - target.lat) ** 2
+              if (d < bestD) { bestD = d; best = i }
+            })
+            return best
+          }
+          const lo = nearest(board)
+          const hi = nearest(alight)
+          coords.push(...(lo <= hi ? legLine.slice(lo, hi + 1) : legLine.slice(hi, lo + 1).reverse()))
+          continue
+        }
+      }
+      coords.push(...legLine)
+    }
+    return coords.length >= 2 ? coords : undefined
+  }, [previewedJourney, shapeMap, stopMap])
+  const activeMapLine = routeLine ?? previewJourneyLine
+  const activeRouteStops = useMemo(() => {
+    if (selectedVehicle && selectedBusProgress?.stopStates.length) {
+      const lastIdx = selectedBusProgress.stopStates.length - 1
+      return selectedBusProgress.stopStates.map(({ stop, index, state }) => ({
+        id: `${stop.id}-${index}`,
+        name: stop.name,
+        lat: stop.lat,
+        lon: stop.lon,
+        role: (index === 0
+          ? 'origin'
+          : index === lastIdx
+            ? 'destination'
+            : state) as 'origin' | 'destination' | 'transfer' | 'completed' | 'next' | 'upcoming',
+      }))
+    }
+    if (selectedPattern && selectedRouteId) {
+      const valid = selectedPattern.stopIds
+        .map((id) => stopMap.get(id))
+        .filter((s): s is Stop => Boolean(s))
+      const lastIdx = valid.length - 1
+      return valid.map((stop, index) => ({
+        id: `${stop.id}-${index}`,
+        name: stop.name,
+        lat: stop.lat,
+        lon: stop.lon,
+        role: (index === 0 ? 'origin' : index === lastIdx ? 'destination' : 'upcoming') as
+          | 'origin'
+          | 'destination'
+          | 'transfer'
+          | 'completed'
+          | 'next'
+          | 'upcoming',
+      }))
+    }
+    if (previewedJourney?.length) {
+      const stopsOut: {
+        id: string
+        name: string
+        lat: number
+        lon: number
+        role: 'origin' | 'destination' | 'transfer' | 'completed' | 'next' | 'upcoming'
+      }[] = []
+      const originSet = new Set(placeByStopId.get(originStopId)?.members.map((m) => m.id) ?? [originStopId])
+      const destSet = new Set(placeByStopId.get(destinationStopId)?.members.map((m) => m.id) ?? [destinationStopId])
+      previewedJourney.forEach((leg, legIdx) => {
+        const stopIds = leg.pattern.stopIds
+        const startIdx = leg.walk?.boardStopId
+          ? stopIds.indexOf(leg.walk.boardStopId)
+          : stopIds.findIndex((id) => originSet.has(id))
+        let endIdx = -1
+        if (leg.walk?.alightStopId) {
+          for (let i = Math.max(0, startIdx); i < stopIds.length; i++) {
+            if (stopIds[i] === leg.walk.alightStopId) { endIdx = i; break }
+          }
+        } else {
+          for (let i = Math.max(0, startIdx); i < stopIds.length; i++) {
+            if (destSet.has(stopIds[i]!)) { endIdx = i; break }
+          }
+        }
+        const slice =
+          startIdx >= 0 && endIdx >= startIdx ? stopIds.slice(startIdx, endIdx + 1) : stopIds
+        slice.forEach((id, i) => {
+          const stop = stopMap.get(id)
+          if (!stop) return
+          const isStart = legIdx === 0 && i === 0
+          const isEnd = legIdx === previewedJourney.length - 1 && i === slice.length - 1
+          const isTransfer = legIdx > 0 && i === 0
+          stopsOut.push({
+            id: `j-${legIdx}-${id}-${i}`,
+            name: stop.name,
+            lat: stop.lat,
+            lon: stop.lon,
+            role: isStart ? 'origin' : isEnd ? 'destination' : isTransfer ? 'transfer' : 'upcoming',
+          })
+        })
+      })
+      return stopsOut
+    }
+    return undefined
+  }, [
+    destinationStopId,
+    originStopId,
+    placeByStopId,
+    previewedJourney,
+    selectedBusProgress,
+    selectedPattern,
+    selectedRouteId,
+    selectedVehicle,
+    stopMap,
+  ])
   const historyRange = useMemo(() => {
     const first = historyRef.current[0]?.timestamp
     const last = historyRef.current.at(-1)?.timestamp
@@ -1356,6 +1532,8 @@ function App() {
     setSelectedStopId('')
     setSelectedVehicleId('')
     setFollowVehicleId('')
+    setPickTarget('')
+    setSelectedJourneyKey('')
     setQuery('')
     setShowResults(false)
   }, [])
@@ -1366,6 +1544,7 @@ function App() {
     setSelectedStopId('')
     setSelectedVehicleId('')
     setFollowVehicleId('')
+    setPickTarget('')
     setQuery('')
     setShowResults(false)
   }, [])
@@ -1403,6 +1582,8 @@ function App() {
     setDestinationStopId('')
     setActiveJourneyField('')
     setJourneyResults([])
+    setSelectedJourneyKey('')
+    setPickTarget('')
     setJourneyError('')
     setJourneyLoading(false)
     setMapTime(null)
@@ -1795,6 +1976,13 @@ function App() {
       if (!isModeResponseCurrent('bmtc', epoch, activeModeRef.current, modeEpochRef.current)) return
       setPatternShards((current) => ({ ...current, ...shards }))
       setJourneyResults(trips)
+      setSelectedJourneyKey(trips[0] ? trips[0].map(({ pattern }) => pattern.id).join('+') : '')
+      if (trips.length > 0 && !shapeMap && !shapeError) {
+        void loadRouteShapes().then(
+          (data) => setShapeMap(data),
+          () => undefined,
+        )
+      }
       if (!trips.length) {
         setJourneyError(NO_JOURNEY_MESSAGE)
       }
@@ -1847,6 +2035,7 @@ function App() {
       setSelectedPatternId('')
       setSelectedStopId('')
       setFollowVehicleId('')
+      setPickTarget('')
       setRideVehicleId((current) => (current ? vehicleId : current))
     },
     [mapVehicles],
@@ -1897,8 +2086,39 @@ function App() {
       setLocation(point)
       setLocationError(point ? '' : (errorMessage ?? ''))
       setLocating(false)
+      if (point && pendingOriginFromGpsRef.current) {
+        pendingOriginFromGpsRef.current = false
+        const nearest = findNearestStopPlace(stopPlaces, point.lat, point.lon)
+        if (nearest) {
+          setOriginQuery(nearest.stop.name)
+          setOriginStopId(nearest.stop.id)
+          setJourneyResults([])
+          setSelectedJourneyKey('')
+          setJourneyError('')
+        }
+      }
     },
-    [],
+    [stopPlaces],
+  )
+  const handlePickMapLocation = useCallback(
+    (coords: { lat: number; lon: number }) => {
+      const target = pickTarget
+      if (!target) return
+      const nearest = findNearestStopPlace(stopPlaces, coords.lat, coords.lon)
+      if (!nearest) return
+      if (target === 'origin') {
+        setOriginQuery(nearest.stop.name)
+        setOriginStopId(nearest.stop.id)
+      } else {
+        setDestinationQuery(nearest.stop.name)
+        setDestinationStopId(nearest.stop.id)
+      }
+      setJourneyResults([])
+      setSelectedJourneyKey('')
+      setJourneyError('')
+      setPickTarget('')
+    },
+    [pickTarget, stopPlaces],
   )
 
   const handleMapBoundsChange = useCallback((bounds: MapBounds) => {
@@ -2066,9 +2286,18 @@ function App() {
           routes={routes}
           stops={stopPlaces}
           vehicles={vehiclesForMap}
-          line={routeLine}
+          line={activeMapLine}
           highlightRouteId={selectedRouteId}
           focusedStop={selectedStop}
+          activeRouteStops={activeRouteStops}
+          pickTarget={transportMode === 'bmtc' ? pickTarget : ''}
+          onPickLocation={handlePickMapLocation}
+          onCancelPick={() => setPickTarget('')}
+          followingLabel={
+            selectedVehicle ? (routeMap.get(selectedVehicle.routeId)?.number ?? selectedVehicle.id) : undefined
+          }
+          onExitFollow={() => setFollowVehicleId('')}
+          selectedVehicleId={selectedVehicleId}
           onStop={handleStopId}
           onVehicle={handleVehicleId}
           onBoundsChange={handleMapBoundsChange}
@@ -2441,49 +2670,26 @@ function App() {
                       <X size={18} />
                     </button>
                   </div>
-                  <section className="vehicle-detail">
-                    <span className="eyebrow">
-                      <span className="live-dot" /> LIVE VEHICLE
-                    </span>
-                    <h1>{routeMap.get(selectedVehicle.routeId)?.number ?? 'BMTC bus'}</h1>
-                    <p>
-                      {routeMap.get(selectedVehicle.routeId)?.name ||
-                        'Live position reported by the bus feed'}
-                    </p>
-                    <div className="fact-row">
-                      <span>Last position</span>
-                      <strong>{ago(Math.max(0, clock / 1000 - selectedVehicle.timestamp))}</strong>
-                    </div>
-                    <div className="fact-row">
-                      <span>Vehicle ID</span>
-                      <strong>{selectedVehicle.id}</strong>
-                    </div>
-                    <div className="vehicle-actions">
-                      <button
-                        className={`secondary-button${followVehicleId === selectedVehicle.id ? ' is-active' : ''}`}
-                        onClick={() =>
-                          setFollowVehicleId((current) =>
-                            current === selectedVehicle.id ? '' : selectedVehicle.id,
-                          )
-                        }
-                        aria-pressed={followVehicleId === selectedVehicle.id}
-                      >
-                        <LocateFixed size={15} />
-                        {followVehicleId === selectedVehicle.id ? 'Stop following' : 'Follow bus'}
-                      </button>
-                      <button className="primary-button" onClick={startRide}>
-                        <BusFront size={16} /> Ride in 3D
-                      </button>
-                    </div>
-                    {routeMap.get(selectedVehicle.routeId) && (
-                      <button
-                        className="primary-button"
-                        onClick={() => openRoute(routeMap.get(selectedVehicle.routeId)!)}
-                      >
-                        <RouteIcon size={16} /> Open route
-                      </button>
-                    )}
-                  </section>
+                  <BusDetailsPanel
+                    vehicle={selectedVehicle}
+                    route={routeMap.get(selectedVehicle.routeId)}
+                    progress={selectedBusProgress}
+                    clockMs={clock}
+                    isFollowing={followVehicleId === selectedVehicle.id}
+                    isLoadingRoute={loadingShapes}
+                    onToggleFollow={() =>
+                      setFollowVehicleId((current) =>
+                        current === selectedVehicle.id ? '' : selectedVehicle.id,
+                      )
+                    }
+                    onStartRide={startRide}
+                    onOpenRoute={
+                      routeMap.get(selectedVehicle.routeId)
+                        ? () => openRoute(routeMap.get(selectedVehicle.routeId)!)
+                        : undefined
+                    }
+                    onOpenStop={openStop}
+                  />
                 </>
               ) : selectedRoute ? (
                 <>
@@ -2742,7 +2948,44 @@ function App() {
                   <section className="journey-planner">
                     <div className="journey-heading">
                       <span>Plan a bus trip</span>
-                      <small>Choose your starting and ending stops</small>
+                      <small>Search, use your location, or pick on map</small>
+                    </div>
+                    <div className="journey-quick-picks">
+                      <button
+                        type="button"
+                        className="journey-chip"
+                        onClick={() => {
+                          if (location) {
+                            const nearest = findNearestStopPlace(stopPlaces, location.lat, location.lon)
+                            if (nearest) {
+                              setOriginQuery(nearest.stop.name)
+                              setOriginStopId(nearest.stop.id)
+                              setJourneyResults([])
+                              setSelectedJourneyKey('')
+                              setJourneyError('')
+                            }
+                            return
+                          }
+                          pendingOriginFromGpsRef.current = true
+                          locate()
+                        }}
+                      >
+                        <LocateFixed size={12} /> My location
+                      </button>
+                      <button
+                        type="button"
+                        className={`journey-chip${pickTarget === 'origin' ? ' is-active' : ''}`}
+                        onClick={() => setPickTarget((t) => (t === 'origin' ? '' : 'origin'))}
+                      >
+                        <MapPin size={12} /> Pick From
+                      </button>
+                      <button
+                        type="button"
+                        className={`journey-chip${pickTarget === 'destination' ? ' is-active' : ''}`}
+                        onClick={() => setPickTarget((t) => (t === 'destination' ? '' : 'destination'))}
+                      >
+                        <MapPin size={12} /> Pick To
+                      </button>
                     </div>
                     <div className="journey-fields">
                       <StopPicker
@@ -2868,15 +3111,29 @@ function App() {
                                 : 'These direct buses are a short walk away.'}
                           </p>
                         )}
-                        {journeyResults.map((legs) => (
-                          <JourneyTrip
-                            key={legs.map(({ pattern }) => pattern.id).join('+')}
-                            legs={legs}
-                            stopMap={placeByStopId}
-                            liveBusCounts={liveBusCounts}
-                            onOpenRoute={openRoute}
-                          />
-                        ))}
+                        {journeyResults.map((legs) => {
+                          const key = legs.map(({ pattern }) => pattern.id).join('+')
+                          return (
+                            <JourneyTrip
+                              key={key}
+                              legs={legs}
+                              stopMap={placeByStopId}
+                              liveBusCounts={liveBusCounts}
+                              isSelected={selectedJourneyKey === key}
+                              onPreview={() => {
+                                setSelectedJourneyKey(key)
+                                // Ensure road shapes are loaded so the preview draws exact geometry
+                                if (!shapeMap && !shapeError) {
+                                  void loadRouteShapes().then(
+                                    (data) => setShapeMap(data),
+                                    () => undefined,
+                                  )
+                                }
+                              }}
+                              onOpenRoute={openRoute}
+                            />
+                          )
+                        })}
                       </div>
                     )}
                   </section>

@@ -711,11 +711,23 @@ export function ensureMetroLayers(map: MetroMapHost, isDark: boolean): void {
     }
   }
 
-  const casingColor = isDark ? '#0e1714' : '#fffdf9'
-  const stationFill = isDark ? '#101d18' : '#ffffff'
-  const labelColor = isDark ? '#e6f3ec' : '#1b3027'
-  const labelHalo = isDark ? '#0e1714' : '#fffdf9'
-  const selectedRingColor = isDark ? '#7ce2bc' : '#104938'
+  const casingColor = isDark ? '#13181e' : '#ffffff'
+  const stationFill = isDark ? '#17212c' : '#ffffff'
+  const labelColor = isDark ? '#e6edf4' : '#1d2630'
+  const labelHalo = isDark ? 'rgba(19, 24, 30, 0.94)' : 'rgba(255, 254, 251, 0.96)'
+  const selectedRingColor = isDark ? '#58d4ab' : '#0f5c47'
+  const labelFontMedium = [
+    'Montserrat Medium',
+    'Open Sans Regular',
+    'Noto Sans Regular',
+    'Noto Sans CJK JP Regular',
+  ]
+  const labelFontSemiBold = [
+    'Montserrat SemiBold',
+    'Open Sans Bold',
+    'Noto Sans Regular',
+    'Noto Sans CJK JP Regular',
+  ]
   const isInService = ['in', ['get', 'renderStyle'], ['literal', ['operational', 'suspended']]]
   // A solid outline would make a selected line that is not open look like a running one
   const selectedCasingColor = ['case', isInService, selectedRingColor, casingColor]
@@ -889,6 +901,7 @@ export function ensureMetroLayers(map: MetroMapHost, isDark: boolean): void {
       minzoom: 11.8,
       layout: {
         'text-field': ['get', 'labelText'],
+        'text-font': labelFontMedium,
         'text-size': ['interpolate', ['linear'], ['zoom'], 11.8, 9.5, 15.5, 11],
         'text-offset': [0, 1],
         'text-anchor': 'top',
@@ -956,11 +969,13 @@ export function ensureMetroLayers(map: MetroMapHost, isDark: boolean): void {
       filter: ['==', ['get', 'isInterchange'], true],
       layout: {
         'text-field': ['get', 'labelText'],
+        'text-font': labelFontSemiBold,
         'text-size': ['interpolate', ['linear'], ['zoom'], 10.2, 10.5, 14, 12.5],
         'text-offset': [0, 1.35],
         'text-anchor': 'top',
         'text-allow-overlap': false,
         'text-max-width': 12,
+        'text-padding': 4,
       },
       paint: {
         'text-color': labelColor,
@@ -976,12 +991,14 @@ export function ensureMetroLayers(map: MetroMapHost, isDark: boolean): void {
       filter: ['!=', ['get', 'isInterchange'], true],
       layout: {
         'text-field': ['get', 'name'],
+        'text-font': labelFontMedium,
         'text-size': ['interpolate', ['linear'], ['zoom'], 12.2, 9.5, 15.5, 11.5],
         'text-offset': [0, 1.1],
         'text-anchor': 'top',
         'text-optional': true,
         'text-allow-overlap': false,
         'text-max-width': 10,
+        'text-padding': 4,
       },
       paint: {
         'text-color': labelColor,
@@ -1055,6 +1072,7 @@ export function ensureMetroLayers(map: MetroMapHost, isDark: boolean): void {
       filter: ['==', ['get', 'isMajor'], true],
       layout: {
         'text-field': ['get', 'labelText'],
+        'text-font': labelFontSemiBold,
         'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 14, 13],
         'text-offset': [0, 1.45],
         'text-anchor': 'top',
