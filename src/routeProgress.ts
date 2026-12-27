@@ -1,3 +1,5 @@
+import { calculateEta, type EtaResult } from './core/transit/eta-engine.ts'
+import type { TrackingFreshnessState } from './core/models/index.ts'
 import type { Pattern, Stop, Vehicle } from './types'
 
 const EARTH_RADIUS = 6_371_000
@@ -108,11 +110,15 @@ export type BusStopProgress = {
   distanceFromBusMeters?: number
   /** Only populated when the bus is actively moving with fresh live telemetry. */
   etaMinutes?: number
+  /** Evidence-based ETA result (range, confidence, geometry source, basis). */
+  eta?: EtaResult
 }
 
 export type BusTripProgress = {
   status: BusTripStatus
   freshness: BusFreshness
+  /** Canonical cross-city tracking freshness state. */
+  trackingState: TrackingFreshnessState
   ageSeconds: number
   progressPercent: number
   distanceTraveledMeters: number
@@ -126,6 +132,8 @@ export type BusTripProgress = {
   nextStopDistanceMeters?: number
   /** Only populated when freshness is not stale and speed is reliable (> 1.5 m/s). */
   nextStopEtaMinutes?: number
+  /** Structured ETA result from the shared ETA engine. */
+  nextStopEta?: EtaResult
   /** Measured/interpolated speed in km/h when reliable (> 0.5 km/h). */
   speedKmh?: number
   heading?: number
@@ -280,6 +288,16 @@ export function computeBusTripProgress(
     }
   }
 
+  const hasRoadShape = Boolean(route && route.length >= 2)
+  const trackingState: TrackingFreshnessState =
+    vehicle.trackingState === 'SCHEDULED' || vehicle.trackingState === 'ESTIMATED'
+      ? vehicle.trackingState
+      : vehicle.trackingState === 'UNAVAILABLE'
+        ? 'UNAVAILABLE'
+        : freshness === 'stale'
+          ? 'STALE'
+          : 'LIVE'
+
   const stopStates: BusStopProgress[] = orderedStops.map((stop, index) => {
     const ch = stopChainages[index]!
     const state: BusStopProgressState = offRoute
@@ -291,16 +309,38 @@ export function computeBusTripProgress(
           : 'upcoming'
     const distAhead =
       state === 'completed' || offRoute ? undefined : Math.max(0, ch - distanceTraveledMeters)
-    const etaMinutes =
-      distAhead !== undefined && etaSpeedMps !== undefined
-        ? Math.max(1, Math.round(distAhead / etaSpeedMps / 60))
+    const stopsBetween =
+      nextStopIndex >= 0 && index >= nextStopIndex ? index - nextStopIndex : 0
+    const eta =
+      distAhead !== undefined
+        ? calculateEta({
+            vehiclePosition: { lat: vehicle.lat, lon: vehicle.lon },
+            targetStopPosition: { lat: stop.lat, lon: stop.lon },
+            routeDistanceMeters: distAhead,
+            geometrySource: hasRoadShape ? 'route_shape' : 'stop_sequence',
+            trackingState,
+            observedAtMs: vehicle.timestamp * 1000,
+            nowMs: nowSec * 1000,
+            freshThresholdSec: FRESH_LIVE_MAX_SEC,
+            staleThresholdSec: DELAYED_MAX_SEC,
+            speedMps: etaSpeedMps,
+            headingDeg: options.liveHeading ?? vehicle.bearing,
+            routeHeadingDeg: busPos.heading,
+            isOffRoute: offRoute,
+            stopsRemaining: stopsBetween,
+            allowStraightLineFallback: false,
+            minSpeedMps: MIN_ETA_SPEED_MPS,
+            maxSpeedMps: MAX_ETA_SPEED_MPS,
+          })
         : undefined
+    const etaMinutes = eta?.available ? eta.minutes : undefined
     return {
       stop,
       index,
       state,
       ...(distAhead !== undefined ? { distanceFromBusMeters: distAhead } : {}),
       ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+      ...(eta ? { eta } : {}),
     }
   })
 
@@ -310,6 +350,7 @@ export function computeBusTripProgress(
   return {
     status,
     freshness,
+    trackingState,
     ageSeconds,
     progressPercent,
     distanceTraveledMeters,
@@ -324,6 +365,7 @@ export function computeBusTripProgress(
     nextStop: nextEntry?.stop,
     nextStopDistanceMeters: nextEntry?.distanceFromBusMeters,
     nextStopEtaMinutes: nextEntry?.etaMinutes,
+    nextStopEta: nextEntry?.eta,
     speedKmh,
     heading: options.liveHeading ?? vehicle.bearing ?? busPos.heading,
     isFreshLive,

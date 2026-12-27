@@ -10,9 +10,17 @@ import {
   MapPin,
   Navigation,
   Route as RouteIcon,
+  ShieldCheck,
+  Users,
 } from 'lucide-react'
 import type { Route, Stop, Vehicle } from '../../../types'
 import type { BusTripProgress } from '../../../routeProgress'
+import {
+  formatOccupancyStatus,
+  formatVehicleStopStatus,
+  type TrackingFreshnessState,
+} from '../../../core/models/index.ts'
+import { formatEtaLabel } from '../../../core/transit/eta-engine.ts'
 import { ago, formatIstTime } from '../../../core/time'
 import { formatDistanceLabel } from '../bmtc-helpers'
 
@@ -23,6 +31,9 @@ type Props = {
   clockMs: number
   isFollowing: boolean
   isLoadingRoute: boolean
+  operatorName?: string
+  cityName?: string
+  providerAttribution?: string
   onToggleFollow: () => void
   onStartRide: () => void
   onOpenRoute?: () => void
@@ -43,6 +54,9 @@ export function BusDetailsPanel({
   clockMs,
   isFollowing,
   isLoadingRoute,
+  operatorName,
+  cityName,
+  providerAttribution,
   onToggleFollow,
   onStartRide,
   onOpenRoute,
@@ -51,12 +65,22 @@ export function BusDetailsPanel({
   const ageSec = Math.max(0, clockMs / 1000 - vehicle.timestamp)
   const freshness =
     progress?.freshness ?? (ageSec <= 60 ? 'live' : ageSec <= 150 ? 'delayed' : 'stale')
+  const trackingState: TrackingFreshnessState =
+    progress?.trackingState ??
+    vehicle.trackingState ??
+    (freshness === 'stale' ? 'STALE' : 'LIVE')
   const freshnessLabel =
-    freshness === 'live'
-      ? 'LIVE VEHICLE'
-      : freshness === 'delayed'
-        ? 'DELAYED UPDATE'
-        : 'STALE POSITION'
+    trackingState === 'SCHEDULED'
+      ? 'SCHEDULED ONLY'
+      : trackingState === 'ESTIMATED'
+        ? 'ESTIMATED POSITION'
+        : trackingState === 'UNAVAILABLE'
+          ? 'UNAVAILABLE'
+          : freshness === 'live'
+            ? 'LIVE VEHICLE'
+            : freshness === 'delayed'
+              ? 'DELAYED UPDATE'
+              : 'STALE POSITION'
   const routeColor = `#${route?.color || '136e55'}`
   const roundedPct = Math.round(progress?.progressPercent ?? 0)
   const totalStops = progress?.stopStates.length ?? 0
@@ -66,12 +90,18 @@ export function BusDetailsPanel({
       : progress?.status === 'completed'
         ? totalStops
         : 0
+  const displayOperator = operatorName || vehicle.operatorId || 'Transit Operator'
+  const displayAttribution =
+    providerAttribution || vehicle.sourceAttribution || 'Authorized live transit feed'
+  const occupancyLabel = formatOccupancyStatus(vehicle.occupancyStatus)
+  const stopStatusLabel = formatVehicleStopStatus(vehicle.vehicleStatus)
+  const nextEta = progress?.nextStopEta
 
   return (
     <section
       className="bus-detail-card"
       style={{ '--bus-accent': routeColor } as CSSProperties}
-      aria-label={`Live details for bus ${route?.number ?? vehicle.id}`}
+      aria-label={`Live details for ${displayOperator} ${route?.number ?? vehicle.id}`}
     >
       {/* Header identity + freshness */}
       <header className="bus-detail-head">
@@ -86,7 +116,7 @@ export function BusDetailsPanel({
               <span aria-hidden="true">·</span>
               <span>{ago(ageSec)}</span>
             </span>
-            <h1>{route?.number ? `Route ${route.number}` : 'BMTC Bus'}</h1>
+            <h1>{route?.number ? `Route ${route.number}` : `${displayOperator} Bus`}</h1>
           </div>
         </div>
         <p className="bus-detail-corridor">
@@ -99,13 +129,27 @@ export function BusDetailsPanel({
               <span>{progress.destinationStop.name}</span>
             </>
           ) : (
-            route?.name || 'Live position from GTFS-Realtime feed'
+            route?.name || `${cityName ? `${cityName} · ` : ''}Origin and destination unverified`
           )}
         </p>
         <div className="bus-detail-meta-ids">
-          <span>Vehicle {vehicle.id}</span>
+          <span title={vehicle.vehicleKey ? `Composite ID: ${vehicle.vehicleKey}` : undefined}>
+            {vehicle.label ? `${vehicle.label} (${vehicle.id})` : `Vehicle ${vehicle.id}`}
+          </span>
           <span aria-hidden="true">·</span>
-          <span>Route ID {vehicle.routeId}</span>
+          <span>{displayOperator}</span>
+          {vehicle.routeId && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Route {vehicle.routeId}</span>
+            </>
+          )}
+          {vehicle.tripId && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Trip {vehicle.tripId}</span>
+            </>
+          )}
         </div>
       </header>
 
@@ -152,11 +196,13 @@ export function BusDetailsPanel({
                   {progress.nextStopDistanceMeters !== undefined
                     ? `${formatDistanceLabel(progress.nextStopDistanceMeters)} ahead`
                     : 'Distance updating'}
-                  {progress.nextStopEtaMinutes !== undefined
-                    ? ` · ~${progress.nextStopEtaMinutes} min est.`
-                    : freshness === 'stale'
-                      ? ' · ETA unavailable (stale)'
-                      : ' · ETA awaiting speed'}
+                  {nextEta?.available
+                    ? ` · ${formatEtaLabel(nextEta)} (${nextEta.confidence} confidence)`
+                    : progress.nextStopEtaMinutes !== undefined
+                      ? ` · ~${progress.nextStopEtaMinutes} min est.`
+                      : freshness === 'stale'
+                        ? ' · ETA unavailable (stale)'
+                        : ' · ETA awaiting speed'}
                 </>
               )}
             </small>
@@ -239,8 +285,24 @@ export function BusDetailsPanel({
         <div className="bus-telemetry-cell">
           <Clock3 size={13} aria-hidden="true" />
           <div>
-            <span>Updated (IST)</span>
+            <span>Last GPS (IST)</span>
             <strong>{formatIstTime(vehicle.timestamp * 1000)}</strong>
+          </div>
+        </div>
+        {(occupancyLabel || stopStatusLabel) && (
+          <div className="bus-telemetry-cell">
+            <Users size={13} aria-hidden="true" />
+            <div>
+              <span>{occupancyLabel ? 'Occupancy' : 'Status'}</span>
+              <strong>{occupancyLabel ?? stopStatusLabel}</strong>
+            </div>
+          </div>
+        )}
+        <div className="bus-telemetry-cell">
+          <ShieldCheck size={13} aria-hidden="true" />
+          <div>
+            <span>Source</span>
+            <strong>{displayAttribution}</strong>
           </div>
         </div>
       </div>
@@ -283,9 +345,14 @@ export function BusDetailsPanel({
 
         {progress && progress.stopStates.length > 0 ? (
           <ol className="bus-stop-timeline">
-            {progress.stopStates.map(({ stop, index, state, distanceFromBusMeters, etaMinutes }) => {
+            {progress.stopStates.map(({ stop, index, state, distanceFromBusMeters, eta, etaMinutes }) => {
               const isOrigin = index === 0
               const isDest = index === progress.stopStates.length - 1
+              const stopEtaText = eta?.available
+                ? formatEtaLabel(eta)
+                : etaMinutes !== undefined
+                  ? `~${etaMinutes} min`
+                  : undefined
               return (
                 <li key={`${stop.id}-${index}`} className={`is-${state}`}>
                   <button type="button" onClick={() => onOpenStop(stop)}>
@@ -307,10 +374,10 @@ export function BusDetailsPanel({
                           ? 'Passed'
                           : state === 'next'
                             ? distanceFromBusMeters !== undefined
-                              ? `Next stop · ${formatDistanceLabel(distanceFromBusMeters)}${etaMinutes !== undefined ? ` (~${etaMinutes} min)` : ''}`
+                              ? `Next stop · ${formatDistanceLabel(distanceFromBusMeters)}${stopEtaText ? ` (${stopEtaText})` : ''}`
                               : 'Next stop'
                             : distanceFromBusMeters !== undefined
-                              ? `${formatDistanceLabel(distanceFromBusMeters)}${etaMinutes !== undefined ? ` · ~${etaMinutes} min` : ''}`
+                              ? `${formatDistanceLabel(distanceFromBusMeters)}${stopEtaText ? ` · ${stopEtaText}` : ''}`
                               : `Stop ${index + 1}`}
                       </small>
                     </span>
@@ -332,8 +399,9 @@ export function BusDetailsPanel({
       </div>
 
       <p className="bus-honesty-note">
-        Positions come from GTFS-Realtime and are smoothly interpolated along GTFS road shapes
-        between updates. ETAs are distance-based estimates when fresh speed is available.
+        Positions from {displayAttribution} are smoothly interpolated along matched route shapes
+        between updates without indefinite extrapolation.{' '}
+        {nextEta?.basis ?? 'ETAs are shown only when fresh position, route geometry, and speed allow.'}
       </p>
     </section>
   )

@@ -43,4 +43,26 @@ export type Vehicle = {
   bearing?: number
   speed?: number
   timestamp: number
+  /** Optional normalized multi-city provenance & telemetry fields (backward-compatible). */
+  vehicleKey?: string
+  operatorId?: string
+  providerId?: string
+  label?: string
+  licensePlate?: string
+  currentStopSequence?: number
+  currentStopId?: string
+  vehicleStatus?: 'INCOMING_AT' | 'STOPPED_AT' | 'IN_TRANSIT_TO'
+  occupancyStatus?:
+    | 'EMPTY'
+    | 'MANY_SEATS_AVAILABLE'
+    | 'FEW_SEATS_AVAILABLE'
+    | 'STANDING_ROOM_ONLY'
+    | 'CRUSHED_STANDING_ROOM_ONLY'
+    | 'FULL'
+    | 'NOT_ACCEPTING_PASSENGERS'
+    | 'NO_DATA_AVAILABLE'
+    | 'NOT_BOARDABLE'
+  trackingState?: 'LIVE' | 'STALE' | 'ESTIMATED' | 'SCHEDULED' | 'UNAVAILABLE'
+  sourceAttribution?: string
+  isLiveSource?: boolean
 }

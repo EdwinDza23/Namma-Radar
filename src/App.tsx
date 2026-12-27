@@ -39,7 +39,9 @@ import {
 } from 'lucide-react'
 import { RidePanel, type RideCamera, type RideLightingMode, type WindowSide } from './RidePanel'
 import { closestPattern, computeBusTripProgress, nextStopAlongRoute } from './routeProgress'
-import { fetchVehicles } from './realtime'
+import { useCityTracking } from './app/useCityTracking'
+import { ProviderHealthPopover } from './components/ProviderHealthPopover'
+import { createEmptyTrackingStateCounts } from './core/models/index.ts'
 import type { Pattern, Route, Stop, Vehicle } from './types'
 import {
   getServiceTypesForOperators,
@@ -54,7 +56,18 @@ import {
   transitModeToShellMode,
   type TransportMode,
 } from './core/transport-mode'
-import { resolveRouteOperator } from './core/transit/index.ts'
+import {
+  journeyGraphCache,
+  planMultiCityJourney,
+  resolveRouteOperator,
+  type JourneyCandidate,
+  type JourneyGraph,
+  type JourneySearchResult,
+  type JourneyWaypointInput,
+} from './core/transit/index.ts'
+import type { TransitMode } from './core/models/index.ts'
+import { buildCityJourneyNetworkInput } from './app/journey-adapter.ts'
+import { UnifiedJourneyPlanner } from './features/journey/UnifiedJourneyPlanner.tsx'
 import { useCity } from './app/CityProvider.tsx'
 import { CitySwitcher } from './app/CitySwitcher.tsx'
 import {
@@ -636,8 +649,7 @@ function App() {
   const historyRef = useRef<VehicleSnapshot[]>([])
   const [feedTimestamp, setFeedTimestamp] = useState(0)
   const [feedError, setFeedError] = useState('')
-  // The first refresh starts on mount; beginning with false would render the whole page twice
-  const [refreshing, setRefreshing] = useState(canTrackLiveBus && initialMode === 'bmtc')
+  const [healthPopoverOpen, setHealthPopoverOpen] = useState(false)
   const requestRef = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [searchMode, setSearchMode] = useState<'routes' | 'stops'>('routes')
@@ -692,6 +704,23 @@ function App() {
   const pendingOriginFromGpsRef = useRef(false)
   const [journeyLoading, setJourneyLoading] = useState(false)
   const [journeyError, setJourneyError] = useState('')
+
+  // Phase 7 — Unified Multi-City Journey Planner state
+  const [ujpOpen, setUjpOpen] = useState(false)
+  const [ujpOrigin, setUjpOrigin] = useState<JourneyWaypointInput | undefined>(undefined)
+  const [ujpDestination, setUjpDestination] = useState<JourneyWaypointInput | undefined>(undefined)
+  const [ujpWaypoints, setUjpWaypoints] = useState<JourneyWaypointInput[]>([])
+  const [ujpAllowedModes, setUjpAllowedModes] = useState<TransitMode[]>(() => [...city.enabledModes])
+  const [ujpDepartureTimeSec, setUjpDepartureTimeSec] = useState<number | null>(null)
+  const [ujpResult, setUjpResult] = useState<JourneySearchResult | undefined>(undefined)
+  const [ujpSelectedJourney, setUjpSelectedJourney] = useState<JourneyCandidate | undefined>(undefined)
+  const [ujpSearching, setUjpSearching] = useState(false)
+  const [ujpLoadingText, setUjpLoadingText] = useState('')
+  const [ujpFollowActive, setUjpFollowActive] = useState(false)
+  const [ujpFocusCount, setUjpFocusCount] = useState(0)
+  const [ujpMetroLoading, setUjpMetroLoading] = useState(false)
+  const ujpAbortRef = useRef<AbortController | undefined>(undefined)
+  const ujpSearchGraphRef = useRef<JourneyGraph | undefined>(undefined)
 
   useEffect(() => {
     if (!busStaticReady) {
@@ -763,89 +792,44 @@ function App() {
     }
   }, [busStaticReady, city, cityEpoch, cityId, getCityAbortSignal])
 
+  const handleTrackingSnapshot = useCallback(
+    (snapshot: import('./data/providers/index.ts').AggregatedTrackingSnapshot) => {
+      if (snapshot.cityId !== activeCityIdRef.current || activeModeRef.current !== 'bmtc') return
+      const currentVehicles = snapshot.legacyVehicles
+      const timestamp = snapshot.feedTimestampMs
+      if (timestamp > 0 && currentVehicles.length > 0) {
+        historyRef.current = [
+          ...historyRef.current.filter(
+            (item) => item.timestamp > timestamp - 6 * 60 * 60_000,
+          ),
+          { timestamp, vehicles: currentVehicles },
+        ].slice(-1080)
+        setFeedTimestamp(Math.round(timestamp / 1000))
+      }
+      setVehicles(currentVehicles)
+      const errors = Object.values(snapshot.healthByProvider)
+        .filter((h) => h.status === 'error' && h.errorMessage)
+        .map((h) => h.errorMessage!)
+      if (errors.length > 0 && currentVehicles.length === 0) {
+        setFeedError(errors[0]!)
+      } else if (errors.length === 0) {
+        setFeedError('')
+      }
+    },
+    [],
+  )
+
+  const cityTracking = useCityTracking({
+    city,
+    cityEpoch,
+    enabled: transportMode === 'bmtc' && canTrackLiveBus,
+    onSnapshot: handleTrackingSnapshot,
+  })
+  const refreshing = cityTracking.isRefreshing
   const refresh = useCallback(async () => {
     if (activeModeRef.current !== 'bmtc' || !canTrackLiveBus) return
-    requestRef.current?.abort()
-    const controller = new AbortController()
-    const epoch = modeEpochRef.current
-    const requestCityId = activeCityIdRef.current
-    const requestCityEpoch = cityEpochRef.current
-    requestRef.current = controller
-    setRefreshing(true)
-    setFeedError('')
-    try {
-      const result = await fetchVehicles(controller.signal, {
-        city,
-        cityEpoch: requestCityEpoch,
-        getCurrentEpoch: () => cityEpochRef.current,
-      })
-      if (
-        !isCityAndModeResponseCurrent(
-          requestCityId,
-          requestCityEpoch,
-          'bmtc',
-          epoch,
-          activeCityIdRef.current,
-          cityEpochRef.current,
-          activeModeRef.current,
-          modeEpochRef.current,
-        )
-      ) {
-        return
-      }
-      const now = Date.now() / 1000
-      const currentVehicles = result.vehicles.filter(
-        (vehicle) => now - vehicle.timestamp <= 240 && vehicle.timestamp <= now + 60,
-      )
-      const timestamp = result.timestamp * 1000
-      historyRef.current = [
-        ...historyRef.current.filter(
-          (snapshot) => snapshot.timestamp > timestamp - 6 * 60 * 60_000,
-        ),
-        { timestamp, vehicles: currentVehicles },
-      ].slice(-1080)
-      setVehicles(currentVehicles)
-      setFeedTimestamp(result.timestamp)
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      if (
-        !isCityAndModeResponseCurrent(
-          requestCityId,
-          requestCityEpoch,
-          'bmtc',
-          epoch,
-          activeCityIdRef.current,
-          cityEpochRef.current,
-          activeModeRef.current,
-          modeEpochRef.current,
-        )
-      ) {
-        return
-      }
-      setFeedError(error instanceof Error ? error.message : 'Live positions are unavailable')
-    } finally {
-      if (requestRef.current === controller) {
-        requestRef.current = undefined
-        setRefreshing(false)
-      }
-    }
-  }, [canTrackLiveBus, city])
-
-  useEffect(() => {
-    if (transportMode !== 'bmtc' || !canTrackLiveBus) {
-      requestRef.current?.abort()
-      setRefreshing(false)
-      return
-    }
-    void refresh()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && activeModeRef.current === 'bmtc') void refresh()
-    }, 20_000)
-    return () => {
-      window.clearInterval(timer)
-      requestRef.current?.abort()
-    }
-  }, [canTrackLiveBus, cityEpoch, refresh, transportMode])
+    await cityTracking.refresh(true)
+  }, [canTrackLiveBus, cityTracking])
 
   useEffect(() => {
     if (!hasMetro || transportMode !== 'metro') {
@@ -1867,7 +1851,6 @@ function App() {
     requestRef.current?.abort()
     bmtcAsyncAbortRef.current?.abort()
     metroAbortRef.current?.abort()
-    setRefreshing(false)
     setMetroLoading(false)
 
     // Clear all BMTC transient selection, search, planner, playback, and tracking state.
@@ -1889,6 +1872,10 @@ function App() {
     setPickTarget('')
     setJourneyError('')
     setJourneyLoading(false)
+    setUjpOpen(false)
+    setUjpResult(undefined)
+    setUjpSelectedJourney(undefined)
+    setUjpFollowActive(false)
     setMapTime(null)
     setPlaybackRate(0)
     setTimeDialogOpen(false)
@@ -1939,11 +1926,11 @@ function App() {
     patternRequests.current.clear()
     historyRef.current = []
 
-    setRefreshing(false)
     setMetroLoading(false)
     setVehicles([])
     setFeedTimestamp(0)
     setFeedError('')
+    setHealthPopoverOpen(false)
     setNetworkError('')
     setBusRoutes(undefined)
     setBusStops(undefined)
@@ -1977,6 +1964,21 @@ function App() {
     setPickTarget('')
     setJourneyError('')
     setJourneyLoading(false)
+    ujpAbortRef.current?.abort()
+    ujpAbortRef.current = undefined
+    ujpSearchGraphRef.current = undefined
+    setUjpOpen(false)
+    setUjpOrigin(undefined)
+    setUjpDestination(undefined)
+    setUjpWaypoints([])
+    setUjpAllowedModes([...city.enabledModes])
+    setUjpDepartureTimeSec(null)
+    setUjpResult(undefined)
+    setUjpSelectedJourney(undefined)
+    setUjpSearching(false)
+    setUjpLoadingText('')
+    setUjpFollowActive(false)
+    setUjpFocusCount(0)
     setMapTime(null)
     setPlaybackRate(0)
     setTimeDialogOpen(false)
@@ -2419,6 +2421,311 @@ function App() {
     stops,
   ])
 
+  // Lazily load Metro network, schedules, shapes & fares when Unified Journey Planner opens in a Metro city.
+  useEffect(() => {
+    if (!ujpOpen || !hasMetro) return
+    if (metroNetwork && metroSchedules && metroFareCatalog) return
+    const controller = new AbortController()
+    const requestCityEpoch = cityEpochRef.current
+    const citySignal = getCityAbortSignal()
+    const onCityAbort = () => controller.abort()
+    citySignal.addEventListener('abort', onCityAbort, { once: true })
+    const opts = {
+      city,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    }
+    setUjpMetroLoading(true)
+    void Promise.all([
+      metroNetwork ? Promise.resolve(metroNetwork) : loadMetroNetwork(controller.signal, opts),
+      Object.keys(metroShapes).length > 0
+        ? Promise.resolve(metroShapes)
+        : loadMetroShapes(controller.signal, opts).catch(() => ({})),
+      metroSchedules
+        ? Promise.resolve(metroSchedules)
+        : loadMetroSchedules(controller.signal, opts).catch(() => undefined),
+      metroFareCatalog
+        ? Promise.resolve(metroFareCatalog)
+        : loadMetroFareCatalog(controller.signal, opts).catch(() => undefined),
+      metroGtfsFares
+        ? Promise.resolve(metroGtfsFares)
+        : loadMetroGtfsFares(controller.signal, opts).catch(() => undefined),
+    ])
+      .then(([net, shapes, sched, catalog, gtfs]) => {
+        if (controller.signal.aborted || cityEpochRef.current !== requestCityEpoch) return
+        if (!metroNetwork && net) setMetroNetwork(net)
+        if (Object.keys(metroShapes).length === 0 && shapes) setMetroShapes(shapes)
+        if (!metroSchedules && sched) setMetroSchedules(sched)
+        if (!metroFareCatalog && catalog) setMetroFareCatalog(catalog)
+        if (!metroGtfsFares && gtfs) setMetroGtfsFares(gtfs)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        citySignal.removeEventListener('abort', onCityAbort)
+        if (!controller.signal.aborted && cityEpochRef.current === requestCityEpoch) {
+          setUjpMetroLoading(false)
+        }
+      })
+    return () => {
+      citySignal.removeEventListener('abort', onCityAbort)
+      controller.abort()
+    }
+  }, [
+    city,
+    getCityAbortSignal,
+    hasMetro,
+    metroFareCatalog,
+    metroGtfsFares,
+    metroNetwork,
+    metroSchedules,
+    metroShapes,
+    ujpOpen,
+  ])
+
+  // Lightweight searchable graph (stops + stations only; cached by city & dataset version).
+  const ujpSearchGraph = useMemo(() => {
+    if (!ujpOpen || (!busRoutes && !metroNetwork)) return undefined
+    const input = buildCityJourneyNetworkInput({
+      city,
+      busRoutes,
+      busStops,
+      busManifest,
+      metroNetwork: hasMetro ? metroNetwork : undefined,
+      metroShapes: hasMetro ? metroShapes : undefined,
+      metroSchedules: hasMetro ? metroSchedules : undefined,
+      metroFareCatalog: hasMetro ? metroFareCatalog : undefined,
+      metroGtfsFares: hasMetro ? metroGtfsFares : undefined,
+    })
+    const graph = journeyGraphCache.getOrBuild(input)
+    ujpSearchGraphRef.current = graph
+    return graph
+  }, [
+    busManifest,
+    busRoutes,
+    busStops,
+    city,
+    hasMetro,
+    metroFareCatalog,
+    metroGtfsFares,
+    metroNetwork,
+    metroSchedules,
+    metroShapes,
+    ujpOpen,
+  ])
+
+  const runMultiCityJourneyPlan = useCallback(
+    async (override?: {
+      waypoints?: JourneyWaypointInput[]
+      allowedModes?: TransitMode[]
+      departureTimeSec?: number | null
+    }) => {
+      const origin = ujpOrigin
+      const destination = ujpDestination
+      const waypoints = override?.waypoints ?? ujpWaypoints
+      const allowedModes = override?.allowedModes ?? ujpAllowedModes
+      const depTimeSec =
+        override && 'departureTimeSec' in override
+          ? (override.departureTimeSec ?? undefined)
+          : (ujpDepartureTimeSec ?? undefined)
+      if (!origin || !destination) return
+
+      ujpAbortRef.current?.abort()
+      const controller = new AbortController()
+      ujpAbortRef.current = controller
+      const requestCityEpoch = cityEpochRef.current
+      const citySignal = getCityAbortSignal()
+      const onCityAbort = () => controller.abort()
+      citySignal.addEventListener('abort', onCityAbort, { once: true })
+
+      setUjpSearching(true)
+      setUjpLoadingText('Loading transit network…')
+      try {
+        const shards: Record<number, Pattern[]> = { ...patternShards }
+        let loadedShapes = shapeMap
+
+        if (cityPatternsBase && busRoutes && busStops) {
+          const allBuckets = new Set(busRoutes.routes.map((r) => r.patternBucket))
+          const isSmallNetwork = busRoutes.routes.length <= 250
+          const bucketsToLoad = new Set<number>()
+
+          if (isSmallNetwork) {
+            for (const b of allBuckets) {
+              if (!shards[b]) bucketsToLoad.add(b)
+            }
+          } else {
+            // Large networks (e.g. Bengaluru): load buckets serving selected stops + walkable neighbors first.
+            const targetStops: Stop[] = []
+            const collectNearbyFor = (wp: JourneyWaypointInput) => {
+              const rawStop = wp.nodeId ? stopMap.get(wp.nodeId) : undefined
+              if (rawStop) targetStops.push(rawStop)
+              const baseNode = wp.nodeKey ? ujpSearchGraphRef.current?.nodesByKey.get(wp.nodeKey) : undefined
+              if (baseNode) {
+                const place = placeByStopId.get(baseNode.id)
+                if (place) targetStops.push(...place.members)
+                for (const s of stops) {
+                  if (distanceMeters(baseNode.lat, baseNode.lon, s.lat, s.lon) <= 700) {
+                    targetStops.push(s)
+                  }
+                }
+              }
+            }
+            for (const wp of [origin, ...waypoints, destination]) collectNearbyFor(wp)
+            for (const s of targetStops) {
+              for (const rid of s.routes) {
+                const b = routeMap.get(rid)?.patternBucket
+                if (b !== undefined && !shards[b]) bucketsToLoad.add(b)
+              }
+            }
+          }
+
+          if (bucketsToLoad.size > 0) {
+            setUjpLoadingText(`Loading ${bucketsToLoad.size} route shards…`)
+            const bucketList = [...bucketsToLoad]
+            await Promise.all(
+              bucketList.map(async (bucket) => {
+                shards[bucket] = await loadBusPatternBucket(bucket, controller.signal, {
+                  city,
+                  provider: busStaticProvider,
+                  cityEpoch: requestCityEpoch,
+                  getCurrentEpoch: () => cityEpochRef.current,
+                })
+              }),
+            )
+            if (controller.signal.aborted || cityEpochRef.current !== requestCityEpoch) return
+            setPatternShards((curr) => ({ ...curr, ...shards }))
+          }
+
+          if (!loadedShapes && !shapeError) {
+            loadedShapes = await loadRouteShapes({
+              city,
+              cityEpoch: requestCityEpoch,
+              getCurrentEpoch: () => cityEpochRef.current,
+            }).catch(() => undefined)
+            if (loadedShapes && !controller.signal.aborted && cityEpochRef.current === requestCityEpoch) {
+              setShapeMap(loadedShapes)
+            }
+          }
+        }
+
+        if (controller.signal.aborted || cityEpochRef.current !== requestCityEpoch) return
+        setUjpLoadingText('Computing routes & transfers…')
+
+        const buildAndRun = (currentShards: Record<number, Pattern[]>) => {
+          const input = buildCityJourneyNetworkInput({
+            city,
+            busRoutes,
+            busStops,
+            busPatternShards: currentShards,
+            busShapes: loadedShapes,
+            busManifest,
+            liveBusVehicles: canTrackLiveBus ? vehicles : undefined,
+            metroNetwork: hasMetro ? metroNetwork : undefined,
+            metroShapes: hasMetro ? metroShapes : undefined,
+            metroSchedules: hasMetro ? metroSchedules : undefined,
+            metroFareCatalog: hasMetro ? metroFareCatalog : undefined,
+            metroGtfsFares: hasMetro ? metroGtfsFares : undefined,
+          })
+          const fullGraph = journeyGraphCache.getOrBuild(input)
+          return planMultiCityJourney(fullGraph, {
+            origin,
+            destination,
+            waypoints,
+            allowedModes,
+            departureTimeSec: depTimeSec,
+            signal: controller.signal,
+            requestEpoch: requestCityEpoch,
+            getCurrentEpoch: () => cityEpochRef.current,
+          })
+        }
+
+        let result = buildAndRun(shards)
+
+        // Progressive fallback on large networks: if no route found yet and shards remain, load all shards once.
+        if (
+          result.status === 'no_route' &&
+          cityPatternsBase &&
+          busRoutes &&
+          allowedModes.includes('bus')
+        ) {
+          const missing = [...new Set(busRoutes.routes.map((r) => r.patternBucket))].filter(
+            (b) => !shards[b],
+          )
+          if (missing.length > 0 && missing.length <= 32) {
+            setUjpLoadingText(`Searching full ${city.name} network…`)
+            await Promise.all(
+              missing.map(async (bucket) => {
+                shards[bucket] = await loadBusPatternBucket(bucket, controller.signal, {
+                  city,
+                  provider: busStaticProvider,
+                  cityEpoch: requestCityEpoch,
+                  getCurrentEpoch: () => cityEpochRef.current,
+                })
+              }),
+            )
+            if (controller.signal.aborted || cityEpochRef.current !== requestCityEpoch) return
+            setPatternShards((curr) => ({ ...curr, ...shards }))
+            result = buildAndRun(shards)
+          }
+        }
+
+        if (controller.signal.aborted || cityEpochRef.current !== requestCityEpoch) return
+        if (result.status === 'aborted') return
+
+        setUjpResult(result)
+        setUjpSelectedJourney(result.options[0])
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (cityEpochRef.current !== requestCityEpoch) return
+        setUjpResult({
+          status: 'no_route',
+          cityId: city.id,
+          datasetVersion: 'error',
+          message: err instanceof Error ? err.message : 'Unable to calculate journeys right now.',
+          options: [],
+          waypointResolutions: [],
+          limitations: [],
+          computedAtMs: Date.now(),
+        })
+      } finally {
+        citySignal.removeEventListener('abort', onCityAbort)
+        if (ujpAbortRef.current === controller) {
+          ujpAbortRef.current = undefined
+          setUjpSearching(false)
+          setUjpLoadingText('')
+        }
+      }
+    },
+    [
+      busManifest,
+      busRoutes,
+      busStaticProvider,
+      busStops,
+      canTrackLiveBus,
+      city,
+      cityPatternsBase,
+      getCityAbortSignal,
+      hasMetro,
+      metroFareCatalog,
+      metroGtfsFares,
+      metroNetwork,
+      metroSchedules,
+      metroShapes,
+      patternShards,
+      placeByStopId,
+      routeMap,
+      shapeError,
+      shapeMap,
+      stopMap,
+      stops,
+      ujpAllowedModes,
+      ujpDepartureTimeSec,
+      ujpDestination,
+      ujpOrigin,
+      ujpWaypoints,
+      vehicles,
+    ],
+  )
+
   const openStop = useCallback((stop: Stop) => {
     setSelectedStopId(stop.id)
     setShowAllStopRoutes(false)
@@ -2506,6 +2813,14 @@ function App() {
           setJourneyResults([])
           setSelectedJourneyKey('')
           setJourneyError('')
+          setUjpOrigin({
+            id: 'origin',
+            nodeId: nearest.stop.id,
+            label: nearest.stop.name,
+            coordinates: { lat: nearest.stop.lat, lon: nearest.stop.lon },
+          })
+          setUjpResult(undefined)
+          setUjpSelectedJourney(undefined)
         }
       }
     },
@@ -2520,13 +2835,27 @@ function App() {
       if (target === 'origin') {
         setOriginQuery(nearest.stop.name)
         setOriginStopId(nearest.stop.id)
+        setUjpOrigin({
+          id: 'origin',
+          nodeId: nearest.stop.id,
+          label: nearest.stop.name,
+          coordinates: { lat: nearest.stop.lat, lon: nearest.stop.lon },
+        })
       } else {
         setDestinationQuery(nearest.stop.name)
         setDestinationStopId(nearest.stop.id)
+        setUjpDestination({
+          id: 'destination',
+          nodeId: nearest.stop.id,
+          label: nearest.stop.name,
+          coordinates: { lat: nearest.stop.lat, lon: nearest.stop.lon },
+        })
       }
       setJourneyResults([])
       setSelectedJourneyKey('')
       setJourneyError('')
+      setUjpResult(undefined)
+      setUjpSelectedJourney(undefined)
       setPickTarget('')
     },
     [pickTarget, stopPlaces],
@@ -2783,6 +3112,8 @@ function App() {
           mapTimestamp={mapTime}
           onBusTelemetry={handleBusTelemetry}
           busStops={stopMap}
+          multiCityJourney={ujpOpen ? ujpSelectedJourney : undefined}
+          multiCityJourneyFocusCount={ujpFocusCount}
           christmasMode={christmasMode}
           activeEvent={eventStudio.activeMapEvent}
         />
@@ -2832,11 +3163,14 @@ function App() {
         <div className="mode-switcher">
           <ToggleGroup
             type="single"
-            value={transportMode}
+            value={ujpOpen ? '' : transportMode}
             onValueChange={(value) => {
-              if (isTransportMode(value) && value !== transportMode) {
-                if (value === 'metro' && !hasMetro) return
-                switchTransportMode(value)
+              if (isTransportMode(value)) {
+                setUjpOpen(false)
+                if (value !== transportMode) {
+                  if (value === 'metro' && !hasMetro) return
+                  switchTransportMode(value)
+                }
               }
             }}
             aria-label="Transport mode"
@@ -2866,6 +3200,26 @@ function App() {
           </Button>
         </div>
 
+        {busStaticReady && (
+          <div className="ujp-launch-bar">
+            <button
+              type="button"
+              className={`ujp-launch-btn${ujpOpen ? ' is-active' : ''}`}
+              aria-pressed={ujpOpen}
+              onClick={() => setUjpOpen((open) => !open)}
+            >
+              <RouteIcon size={14} aria-hidden="true" />
+              <span>
+                {ujpOpen
+                  ? `Back to ${transportMode === 'metro' ? 'Metro' : city.id === 'bengaluru' ? 'BMTC' : 'City Bus'}`
+                  : hasMetro
+                    ? 'Plan multi-stop / multimodal journey'
+                    : 'Plan multi-stop journey'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {eventStudio.lastGreeting && (
           <Suspense fallback={null}>
             <EventGreeting
@@ -2887,7 +3241,108 @@ function App() {
           </Suspense>
         )}
 
-        {transportMode === 'metro' ? (
+        {ujpOpen ? (
+          <div className="sidebar-scroll ujp-sidebar-wrap">
+            <UnifiedJourneyPlanner
+              city={city}
+              graph={ujpSearchGraph}
+              graphLoading={ujpMetroLoading || !busRoutes || !busStops}
+              loadingStatusText={ujpLoadingText}
+              origin={ujpOrigin}
+              destination={ujpDestination}
+              waypoints={ujpWaypoints}
+              allowedModes={ujpAllowedModes}
+              departureTimeSec={ujpDepartureTimeSec}
+              searchResult={ujpResult}
+              searching={ujpSearching}
+              selectedJourneyId={ujpSelectedJourney?.id ?? ''}
+              followActive={ujpFollowActive}
+              hasUserLocation={Boolean(location)}
+              pickTarget={pickTarget}
+              onOriginChange={(wp) => {
+                setUjpOrigin(wp)
+                setUjpResult(undefined)
+                setUjpSelectedJourney(undefined)
+              }}
+              onDestinationChange={(wp) => {
+                setUjpDestination(wp)
+                setUjpResult(undefined)
+                setUjpSelectedJourney(undefined)
+              }}
+              onWaypointsChange={(nextWaypoints) => {
+                setUjpWaypoints(nextWaypoints)
+                if (ujpResult?.status === 'ok') {
+                  const allFilled =
+                    Boolean(ujpOrigin) &&
+                    Boolean(ujpDestination) &&
+                    nextWaypoints.every((wp) => Boolean(wp.nodeKey || wp.coordinates || wp.isUnmapped))
+                  if (allFilled) {
+                    void runMultiCityJourneyPlan({ waypoints: nextWaypoints })
+                  } else {
+                    setUjpResult(undefined)
+                    setUjpSelectedJourney(undefined)
+                  }
+                }
+              }}
+              onSwap={() => {
+                setUjpOrigin(ujpDestination)
+                setUjpDestination(ujpOrigin)
+                setUjpResult(undefined)
+                setUjpSelectedJourney(undefined)
+              }}
+              onAllowedModesChange={(modes) => {
+                setUjpAllowedModes(modes)
+                if (ujpResult?.status === 'ok') {
+                  void runMultiCityJourneyPlan({ allowedModes: modes })
+                }
+              }}
+              onDepartureTimeSecChange={(timeSec) => {
+                setUjpDepartureTimeSec(timeSec)
+                if (ujpResult?.status === 'ok') {
+                  void runMultiCityJourneyPlan({ departureTimeSec: timeSec })
+                }
+              }}
+              onPlanJourney={() => void runMultiCityJourneyPlan()}
+              onSelectJourney={(journey) => setUjpSelectedJourney(journey)}
+              onToggleFollow={() => {
+                setUjpFollowActive((prev) => {
+                  const next = !prev
+                  if (next) setUjpFocusCount((c) => c + 1)
+                  return next
+                })
+              }}
+              onUseMyLocation={() => {
+                if (location) {
+                  const nearest = findNearestStopPlace(stopPlaces, location.lat, location.lon)
+                  if (nearest) {
+                    setUjpOrigin({
+                      id: 'origin',
+                      nodeId: nearest.stop.id,
+                      label: nearest.stop.name,
+                      coordinates: { lat: nearest.stop.lat, lon: nearest.stop.lon },
+                    })
+                    setUjpResult(undefined)
+                    setUjpSelectedJourney(undefined)
+                  }
+                  return
+                }
+                pendingOriginFromGpsRef.current = true
+                locate()
+              }}
+              onPickOnMap={(target) => setPickTarget(target)}
+              onInspectNode={(node) => {
+                if (node.kind === 'station' && hasMetro) {
+                  setUjpOpen(false)
+                  if (transportMode !== 'metro') switchTransportMode('metro')
+                  openMetroStation(node.id)
+                } else if (node.isConnected) {
+                  setUjpOpen(false)
+                  handleStopId(node.id)
+                }
+              }}
+            />
+          </div>
+        ) : transportMode === 'metro' ? (
           <MetroSidebar
             locationError={locationError}
             onDismissLocationError={() => setLocationError('')}
@@ -3073,7 +3528,7 @@ function App() {
                     : feedError
                       ? 'Live feed unavailable'
                       : feedTimestamp
-                        ? `${city.id === 'bengaluru' ? 'BMTC' : city.name} buses on map`
+                        ? `${busLabel} buses on map`
                         : 'Connecting to live feed'}
                 </strong>
                 <small>
@@ -3082,10 +3537,41 @@ function App() {
                     : feedError
                       ? 'Schedule and stops still work'
                       : feedTimestamp
-                        ? `${vehicles.length.toLocaleString()} vehicles · ${ago(secondsOld ?? 0)}`
+                        ? `${vehicles.length.toLocaleString()} vehicles · ${cityTracking.snapshot?.trackingState ?? 'LIVE'} · ${ago(secondsOld ?? 0)}`
                         : 'Checking current positions'}
                 </small>
               </span>
+              <ProviderHealthPopover
+                open={healthPopoverOpen}
+                onOpenChange={setHealthPopoverOpen}
+                cityName={city.name}
+                trackingState={
+                  !canTrackLiveBus
+                    ? 'UNAVAILABLE'
+                    : (cityTracking.snapshot?.trackingState ?? (feedError ? 'STALE' : 'UNAVAILABLE'))
+                }
+                countsByState={
+                  cityTracking.snapshot?.countsByState ?? createEmptyTrackingStateCounts()
+                }
+                providers={cityTracking.providers}
+                healthList={cityTracking.healthList}
+                clockMs={clock}
+                lastUpdatedAtMs={cityTracking.snapshot?.lastUpdatedAtMs}
+                droppedDuplicates={cityTracking.snapshot?.droppedDuplicates}
+                staleRemovedCount={cityTracking.snapshot?.staleRemovedCount}
+                trigger={
+                  <button
+                    type="button"
+                    className={`refresh-button tracking-health-btn${!canTrackLiveBus ? ' is-unavailable' : ''}`}
+                    aria-label="View tracking health and freshness metrics"
+                    title="Tracking health & freshness"
+                  >
+                    {!canTrackLiveBus
+                      ? 'Status'
+                      : cityTracking.snapshot?.trackingState ?? 'Health'}
+                  </button>
+                }
+              />
               {canTrackLiveBus && (
                 <button
                   className={`refresh-button ${refreshing ? 'spinning' : ''}`}
@@ -3121,6 +3607,12 @@ function App() {
                     clockMs={clock}
                     isFollowing={followVehicleId === selectedVehicle.id}
                     isLoadingRoute={loadingShapes}
+                    operatorName={
+                      cityOperators.find((op) => op.id === selectedVehicle.operatorId)?.shortName ??
+                      busLabel
+                    }
+                    cityName={city.name}
+                    providerAttribution={selectedVehicle.sourceAttribution}
                     onToggleFollow={() =>
                       setFollowVehicleId((current) =>
                         current === selectedVehicle.id ? '' : selectedVehicle.id,

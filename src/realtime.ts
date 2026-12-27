@@ -71,7 +71,7 @@ export async function fetchNormalizedVehicles(
       `Live bus tracking is unavailable for ${city.name}.`,
       options.nowMs,
     )
-    return { raw: { vehicles: [], timestamp: 0 }, normalized }
+    return { raw: { vehicles: [], timestamp: 0 }, normalized, latencyMs: 0 }
   }
 
   return fetchGtfsRealtimeFeed({

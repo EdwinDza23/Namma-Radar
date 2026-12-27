@@ -1,5 +1,12 @@
 import { forEachInSlices } from '../../core/main-thread.ts'
-import type { City, DataProvider, GeoBounds, TransitMode } from '../../core/models/index.ts'
+import type {
+  City,
+  DataProvider,
+  GeoBounds,
+  TransitMode,
+  VehicleOccupancyStatus,
+  VehicleStopStatus,
+} from '../../core/models/index.ts'
 import {
   assertCityEpochCurrent,
   buildProviderMetadata,
@@ -9,6 +16,15 @@ import {
   type RawVehicleRecord,
 } from '../../core/transit/index.ts'
 import type { Vehicle } from '../../types.ts'
+import {
+  executeWithProviderPolicy,
+  HttpStatusError,
+  resolveProviderEndpoint,
+  validateProviderSecurity,
+  type AdapterCallOptions,
+  type LiveTrackingProviderAdapter,
+  type ProviderPolicyState,
+} from './provider-contract.ts'
 
 export type DecodedGtfsRtFeed = {
   vehicles: Vehicle[]
@@ -77,6 +93,24 @@ function fixed32(field: Field | undefined): number | undefined {
   return new DataView(field.value.buffer, field.value.byteOffset, 4).getFloat32(0, true)
 }
 
+const VEHICLE_STOP_STATUS_MAP: Record<number, VehicleStopStatus> = {
+  0: 'INCOMING_AT',
+  1: 'STOPPED_AT',
+  2: 'IN_TRANSIT_TO',
+}
+
+const OCCUPANCY_STATUS_MAP: Record<number, VehicleOccupancyStatus> = {
+  0: 'EMPTY',
+  1: 'MANY_SEATS_AVAILABLE',
+  2: 'FEW_SEATS_AVAILABLE',
+  3: 'STANDING_ROOM_ONLY',
+  4: 'CRUSHED_STANDING_ROOM_ONLY',
+  5: 'FULL',
+  6: 'NOT_ACCEPTING_PASSENGERS',
+  7: 'NO_DATA_AVAILABLE',
+  8: 'NOT_BOARDABLE',
+}
+
 function parseVehicle(
   message: Uint8Array,
   entityId: string,
@@ -95,11 +129,36 @@ function parseVehicle(
   if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
     return undefined
 
+  const stopSeqField = messageFields.find((field) => field.number === 3 && field.wire === 0)
+  const statusField = messageFields.find((field) => field.number === 4 && field.wire === 0)
   const timestampField = messageFields.find((field) => field.number === 6 && field.wire === 0)
+  const stopIdField = messageFields.find((field) => field.number === 7 && field.wire === 2)
+  const descriptorField = messageFields.find((field) => field.number === 8 && field.wire === 2)
+  const occupancyField = messageFields.find((field) => field.number === 9 && field.wire === 0)
+
+  let label: string | undefined
+  let licensePlate: string | undefined
+  if (descriptorField?.value instanceof Uint8Array) {
+    const descFields = fields(descriptorField.value)
+    const rawLabel = stringField(descFields.find((field) => field.number === 2 && field.wire === 2))
+    const rawPlate = stringField(descFields.find((field) => field.number === 3 && field.wire === 2))
+    if (rawLabel) label = rawLabel
+    if (rawPlate) licensePlate = rawPlate
+  }
+
   const bearing = fixed32(positionFields.find((field) => field.number === 3 && field.wire === 5))
   const reportedSpeed = fixed32(
     positionFields.find((field) => field.number === 5 && field.wire === 5),
   )
+  const currentStopId = stringField(stopIdField) || undefined
+  const currentStopSequence = typeof stopSeqField?.value === 'number' ? stopSeqField.value : undefined
+  const vehicleStatus =
+    typeof statusField?.value === 'number' ? VEHICLE_STOP_STATUS_MAP[statusField.value] : undefined
+  const occupancyStatus =
+    typeof occupancyField?.value === 'number'
+      ? OCCUPANCY_STATUS_MAP[occupancyField.value]
+      : undefined
+
   return {
     id: entityId,
     tripId: stringField(tripFields.find((field) => field.number === 1 && field.wire === 2)),
@@ -112,6 +171,12 @@ function parseVehicle(
         ? reportedSpeed
         : undefined,
     timestamp: typeof timestampField?.value === 'number' ? timestampField.value : feedTimestamp,
+    ...(label ? { label } : {}),
+    ...(licensePlate ? { licensePlate } : {}),
+    ...(currentStopSequence !== undefined ? { currentStopSequence } : {}),
+    ...(currentStopId ? { currentStopId } : {}),
+    ...(vehicleStatus ? { vehicleStatus } : {}),
+    ...(occupancyStatus ? { occupancyStatus } : {}),
   }
 }
 
@@ -155,7 +220,15 @@ export async function fetchGtfsRtBuffer(
 ): Promise<Uint8Array> {
   const fetcher = options?.fetchImpl ?? fetch
   const response = await fetcher(endpoint, { cache: 'no-store', signal: options?.signal })
-  if (!response.ok) throw new Error(`Live feed returned ${response.status}`)
+  if (!response.ok) {
+    const retryAfterHeader = response.headers?.get?.('Retry-After')
+    const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : NaN
+    throw new HttpStatusError(
+      response.status,
+      `Live feed returned ${response.status}`,
+      Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : undefined,
+    )
+  }
   return new Uint8Array(await response.arrayBuffer())
 }
 
@@ -169,12 +242,18 @@ export function toRawVehicleRecords(
     id: vehicle.id,
     routeId: vehicle.routeId,
     tripId: vehicle.tripId || undefined,
+    label: vehicle.label,
+    licensePlate: vehicle.licensePlate,
     lat: vehicle.lat,
     lon: vehicle.lon,
     bearing: vehicle.bearing,
     speedMps: vehicle.speed,
     observedAtMs: (vehicle.timestamp || fallbackTimestampSec) * 1000,
     operatorId,
+    vehicleStatus: vehicle.vehicleStatus,
+    occupancyStatus: vehicle.occupancyStatus,
+    currentStopSequence: vehicle.currentStopSequence,
+    currentStopId: vehicle.currentStopId,
   }))
 }
 
@@ -189,38 +268,53 @@ export interface FetchGtfsRealtimeOptions {
   getCurrentEpoch?: () => number
   fetchImpl?: typeof fetch
   nowMs?: number
+  policyState?: ProviderPolicyState
 }
 
 export interface GtfsRealtimeAdapterResult {
   raw: DecodedGtfsRtFeed
   normalized: NormalizedVehicleFeed
+  latencyMs: number
 }
 
 /**
  * Provider-agnostic GTFS-Realtime pipeline:
- * 1. Validates provider availability (never polls disabled or non-live providers).
- * 2. Fetches raw protobuf payload from `provider.endpoint`.
- * 3. Decodes VehiclePositions in slices.
- * 4. Normalizes into `VehiclePosition[]` with provenance, bounds checking, and freshness health.
+ * 1. Validates provider availability and credential safety (never polls disabled/unsafe providers).
+ * 2. Fetches raw protobuf payload via timeout, retry, backoff, and rate-limit policy.
+ * 3. Decodes VehiclePositions in slices (including optional status, occupancy, label, stop_id).
+ * 4. Normalizes into `VehiclePosition[]` with composite IDs, provenance, bounds checking, and health.
  */
 export async function fetchGtfsRealtimeFeed(
   options: FetchGtfsRealtimeOptions,
 ): Promise<GtfsRealtimeAdapterResult> {
-  const { city, provider, signal, cityEpoch, getCurrentEpoch, fetchImpl, nowMs } = options
-  if (!provider.enabled || !provider.isLiveSource || !provider.endpoint) {
+  const { city, provider, signal, cityEpoch, getCurrentEpoch, fetchImpl, nowMs, policyState } =
+    options
+  const endpoint = resolveProviderEndpoint(provider)
+  const securityError = validateProviderSecurity(provider)
+  if (!provider.enabled || !provider.isLiveSource || !endpoint || securityError) {
     return {
       raw: { vehicles: [], timestamp: 0 },
       normalized: createUnavailableTrackingResult(
         city.id,
         provider,
-        `Live provider "${provider.name}" is unavailable or disabled for ${city.name}.`,
+        securityError ?? `Live provider "${provider.name}" is unavailable or disabled for ${city.name}.`,
         nowMs,
       ),
+      latencyMs: 0,
     }
   }
 
-  assertCityEpochCurrent(cityEpoch, getCurrentEpoch, signal)
-  const bytes = await fetchGtfsRtBuffer(provider.endpoint, { signal, fetchImpl })
+  const { result: bytes, latencyMs } = await executeWithProviderPolicy(
+    (attemptSignal) => fetchGtfsRtBuffer(endpoint, { signal: attemptSignal, fetchImpl }),
+    {
+      provider,
+      policyState,
+      signal,
+      cityEpoch,
+      getCurrentEpoch,
+    },
+  )
+
   assertCityEpochCurrent(cityEpoch, getCurrentEpoch, signal)
   const decoded = await decodeGtfsRtVehiclePositionsInSlices(bytes)
   assertCityEpochCurrent(cityEpoch, getCurrentEpoch, signal)
@@ -244,21 +338,15 @@ export async function fetchGtfsRealtimeFeed(
     receivedAtMs,
     bounds: options.bounds,
     boundsMarginDeg: options.boundsMarginDeg,
+    latencyMs,
   })
 
-  return { raw: decoded, normalized }
+  return { raw: decoded, normalized, latencyMs }
 }
 
 /** Contract implemented by any real-time vehicle provider adapter (GTFS-RT, custom API, etc.). */
-export interface RealtimeVehicleProviderAdapter {
-  readonly provider: DataProvider
-  readonly metadata: ReturnType<typeof buildProviderMetadata>
-  fetchFeed: (options?: {
-    signal?: AbortSignal
-    cityEpoch?: number
-    getCurrentEpoch?: () => number
-    nowMs?: number
-  }) => Promise<GtfsRealtimeAdapterResult>
+export interface RealtimeVehicleProviderAdapter extends LiveTrackingProviderAdapter {
+  fetchFeed: (options?: AdapterCallOptions) => Promise<GtfsRealtimeAdapterResult>
 }
 
 export function createGtfsRealtimeAdapter(params: {
@@ -266,17 +354,23 @@ export function createGtfsRealtimeAdapter(params: {
   provider: DataProvider
   bounds?: GeoBounds
   fetchImpl?: typeof fetch
+  policyState?: ProviderPolicyState
 }): RealtimeVehicleProviderAdapter {
-  const { city, provider, bounds, fetchImpl } = params
+  const { city, provider, bounds, fetchImpl, policyState } = params
+  const endpoint = resolveProviderEndpoint(provider)
   return {
     provider,
     metadata: buildProviderMetadata(provider),
+    supportsStreaming: false,
+    isConfigured: () =>
+      Boolean(provider.enabled && provider.isLiveSource && endpoint && !validateProviderSecurity(provider)),
     fetchFeed: (callOptions) =>
       fetchGtfsRealtimeFeed({
         city,
         provider,
-        bounds,
-        fetchImpl,
+        bounds: callOptions?.bounds ?? bounds,
+        fetchImpl: callOptions?.fetchImpl ?? fetchImpl,
+        policyState,
         signal: callOptions?.signal,
         cityEpoch: callOptions?.cityEpoch,
         getCurrentEpoch: callOptions?.getCurrentEpoch,

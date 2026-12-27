@@ -32,6 +32,7 @@ import {
 } from './core/tracking'
 import type { TransportMode } from './core/transport-mode'
 import { decodePolyline } from './core/polyline'
+import { createEquirectangularProjection } from './core/geo'
 import {
   fetchCityWeather,
   getWeatherAtmosphere,
@@ -88,6 +89,7 @@ import type { LiveBus } from './features/transit/bus-fleet3d'
 import { fetchVehicles } from './realtime'
 import { spreadFirstDraws } from './map-first-draws'
 import { yieldToMain } from './core/main-thread'
+import { buildJourneyGeoJson, type JourneyCandidate } from './core/transit/index.ts'
 import { serviceTypeFor, vehicleMarker } from './vehicleMarkers'
 import { Button } from './components/ui/button'
 import {
@@ -204,6 +206,10 @@ type Props = {
   onBusTelemetry?: (vehicleId: string, pose: BusPose, patternId?: string) => void
   /** Exact position of every bus stop, for the 3D street. */
   busStops?: ReadonlyMap<string, Stop>
+  /** Active multi-city journey candidate to highlight with per-leg colors, transfers, waypoints & walk links. */
+  multiCityJourney?: JourneyCandidate
+  /** Incremented when user clicks "Follow journey on map" to re-center on the selected journey. */
+  multiCityJourneyFocusCount?: number
   christmasMode?: boolean
   activeEvent?: ActiveMapEvent
 }
@@ -276,6 +282,8 @@ function withAppLayers(
       'route-vehicles': { type: 'geojson', data: empty },
       'active-route': { type: 'geojson', data: empty },
       'active-route-stops': { type: 'geojson', data: empty },
+      'ujp-journey-legs': { type: 'geojson', data: empty },
+      'ujp-journey-markers': { type: 'geojson', data: empty },
       'user-location': { type: 'geojson', data: empty },
     },
     layers: [
@@ -301,6 +309,149 @@ function withAppLayers(
           'line-color': isDark ? '#2cc898' : '#127a5d',
           'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3.8, 13, 5.2, 17, 7.2],
           'line-opacity': 0.98,
+        },
+      },
+      {
+        id: 'ujp-legs-casing',
+        type: 'line',
+        source: 'ujp-journey-legs',
+        filter: ['!=', ['get', 'isWalking'], true],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': isDark ? '#0f172a' : '#ffffff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 7, 13, 10, 17, 13],
+          'line-opacity': 0.95,
+        },
+      },
+      {
+        id: 'ujp-legs-transit',
+        type: 'line',
+        source: 'ujp-journey-legs',
+        filter: ['!=', ['get', 'isWalking'], true],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], isDark ? '#2cc898' : '#127a5d'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 4, 13, 6, 17, 8],
+          'line-opacity': 0.98,
+        },
+      },
+      {
+        id: 'ujp-legs-walk',
+        type: 'line',
+        source: 'ujp-journey-legs',
+        filter: ['==', ['get', 'isWalking'], true],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': isDark ? '#cbd5e1' : '#475569',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.6, 13, 3.4, 17, 4.4],
+          'line-dasharray': [1.6, 1.4],
+          'line-opacity': 0.95,
+        },
+      },
+      {
+        id: 'ujp-markers-halo',
+        type: 'circle',
+        source: 'ujp-journey-markers',
+        filter: ['in', ['get', 'role'], ['literal', ['origin', 'destination', 'waypoint', 'transfer']]],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 10, 13, 13.5, 17, 16.5],
+          'circle-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            'rgba(22, 133, 103, 0.25)',
+            'destination',
+            'rgba(30, 41, 59, 0.24)',
+            'waypoint',
+            'rgba(124, 58, 237, 0.26)',
+            'rgba(217, 119, 6, 0.26)',
+          ],
+          'circle-stroke-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            isDark ? '#43d4a6' : '#127a5d',
+            'destination',
+            isDark ? '#e2e8f0' : '#0f172a',
+            'waypoint',
+            '#7c3aed',
+            '#d97706',
+          ],
+          'circle-stroke-width': 2.2,
+        },
+      },
+      {
+        id: 'ujp-markers-dots',
+        type: 'circle',
+        source: 'ujp-journey-markers',
+        paint: {
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['match', ['get', 'role'], ['origin', 'destination', 'waypoint', 'transfer'], 5.8, 2.5],
+            13,
+            ['match', ['get', 'role'], ['origin', 'destination', 'waypoint', 'transfer'], 7.2, 4.0],
+            17,
+            ['match', ['get', 'role'], ['origin', 'destination', 'waypoint', 'transfer'], 8.6, 5.2],
+          ],
+          'circle-color': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            isDark ? '#2cc898' : '#127a5d',
+            'destination',
+            isDark ? '#f8fafc' : '#0f172a',
+            'waypoint',
+            '#7c3aed',
+            'transfer',
+            '#f59e0b',
+            ['coalesce', ['get', 'color'], isDark ? '#94a3b8' : '#475569'],
+          ],
+          'circle-stroke-color': isDark ? '#0f172a' : '#ffffff',
+          'circle-stroke-width': 2,
+        },
+      },
+      {
+        id: 'ujp-markers-labels',
+        type: 'symbol',
+        source: 'ujp-journey-markers',
+        filter: [
+          'any',
+          ['in', ['get', 'role'], ['literal', ['origin', 'destination', 'waypoint', 'transfer']]],
+          ['>=', ['zoom'], 14],
+        ],
+        layout: {
+          'text-field': [
+            'match',
+            ['get', 'role'],
+            'origin',
+            ['concat', 'Start · ', ['get', 'name']],
+            'destination',
+            ['concat', 'End · ', ['get', 'name']],
+            'waypoint',
+            ['concat', 'Via · ', ['get', 'name']],
+            'transfer',
+            ['concat', 'Change · ', ['get', 'name']],
+            ['get', 'name'],
+          ],
+          'text-font': [
+            'Montserrat SemiBold',
+            'Open Sans Bold',
+            'Noto Sans Regular',
+            'Noto Sans CJK JP Regular',
+          ],
+          'text-size': ['match', ['get', 'role'], ['origin', 'destination', 'waypoint', 'transfer'], 11.5, 10],
+          'text-offset': [0, 1.35],
+          'text-anchor': 'top',
+          'text-optional': true,
+          'text-max-width': 13,
+        },
+        paint: {
+          'text-color': isDark ? '#f1f5f9' : '#0f172a',
+          'text-halo-color': isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+          'text-halo-width': 1.8,
         },
       },
       {
@@ -699,17 +850,34 @@ function createBusClusterBadge(isDark: boolean): {
   }
 }
 
-/** While one route is highlighted, every other bus steps back but stays on the map. */
+/** While one route is highlighted, every other bus steps back; stale buses stay de-emphasized. */
 function fadeOtherBuses(map: MapInstance, faded: boolean) {
-  const opacity = faded ? 0.3 : 1
-  for (const id of ['vehicle-clusters', 'vehicle-icons']) {
-    if (!map.getLayer(id)) continue
-    map.setPaintProperty(id, 'icon-opacity', opacity)
-    map.setPaintProperty(id, 'text-opacity', opacity)
+  const clusterOpacity = faded ? 0.3 : 1
+  if (map.getLayer('vehicle-clusters')) {
+    map.setPaintProperty('vehicle-clusters', 'icon-opacity', clusterOpacity)
+    map.setPaintProperty('vehicle-clusters', 'text-opacity', clusterOpacity)
+  }
+  const staleAwareOpacity: maplibregl.ExpressionSpecification = [
+    'case',
+    ['boolean', ['get', 'isStale'], false],
+    faded ? 0.18 : 0.48,
+    faded ? 0.3 : 1,
+  ]
+  if (map.getLayer('vehicle-icons')) {
+    map.setPaintProperty('vehicle-icons', 'icon-opacity', staleAwareOpacity)
+    map.setPaintProperty('vehicle-icons', 'text-opacity', staleAwareOpacity)
+  }
+  if (map.getLayer('route-vehicle-icons')) {
+    map.setPaintProperty('route-vehicle-icons', 'icon-opacity', [
+      'case',
+      ['boolean', ['get', 'isStale'], false],
+      0.55,
+      1,
+    ])
   }
   if (map.getLayer('vehicle-fallback-dots')) {
-    map.setPaintProperty('vehicle-fallback-dots', 'circle-opacity', opacity)
-    map.setPaintProperty('vehicle-fallback-dots', 'circle-stroke-opacity', opacity)
+    map.setPaintProperty('vehicle-fallback-dots', 'circle-opacity', staleAwareOpacity)
+    map.setPaintProperty('vehicle-fallback-dots', 'circle-stroke-opacity', staleAwareOpacity)
   }
 }
 
@@ -771,6 +939,8 @@ export function MapCanvas({
   mapTimestamp,
   onBusTelemetry,
   busStops,
+  multiCityJourney,
+  multiCityJourneyFocusCount = 0,
   christmasMode = false,
   activeEvent,
 }: Props) {
@@ -926,15 +1096,29 @@ export function MapCanvas({
   const lastFocusedMetroTrainRef = useRef('')
   const lastHandledCameraResetRef = useRef(0)
   const routesById = useMemo(() => new Map(routes.map((route) => [route.id, route])), [routes])
-  const busRoads = useMemo(() => createBusRoads(routes, { city: activeCity }), [activeCity, routes])
+  const busProjection = useMemo(
+    () =>
+      createEquirectangularProjection(
+        activeCity.map.projectionAnchor.lat,
+        activeCity.map.projectionAnchor.lon,
+      ),
+    [activeCity.map.projectionAnchor.lat, activeCity.map.projectionAnchor.lon],
+  )
+  const busRoads = useMemo(
+    () => createBusRoads(routes, { city: activeCity, projection: busProjection }),
+    [activeCity, busProjection, routes],
+  )
   const busRoadsRef = useRef(busRoads)
   const describeBusRef = useRef<(vehicle: Vehicle) => BusLook>((vehicle) => ({ id: vehicle.id }))
   busRoadsRef.current = busRoads
-  const [busMotion] = useState(() =>
-    createBusMotionEngine({
-      roadOf: (...bus) => busRoadsRef.current.roadOf(...bus),
-      budgetMs: 4,
-    }),
+  const busMotion = useMemo(
+    () =>
+      createBusMotionEngine({
+        roadOf: (...bus) => busRoadsRef.current.roadOf(...bus),
+        projection: busProjection,
+        budgetMs: 4,
+      }),
+    [busProjection],
   )
 
   /** Zooms the ride or follow camera; false when the map is not following anything right now. */
@@ -3111,14 +3295,22 @@ export function MapCanvas({
       return
     }
     /** A bus where it is drawn now; `vehicle` is its last report, unchanged between ticks. */
-    type DrawnBus = { id: string; lat: number; lon: number; bearing?: number; vehicle: Vehicle }
-    const vehicleProperties = ({ bearing, vehicle }: DrawnBus) => {
+    type DrawnBus = {
+      id: string
+      lat: number
+      lon: number
+      bearing?: number
+      isStale: boolean
+      vehicle: Vehicle
+    }
+    const vehicleProperties = ({ bearing, isStale, vehicle }: DrawnBus) => {
       const route = routesById.get(vehicle.routeId)
       return {
         vehicleId: vehicle.id,
         routeNumber: route?.number ?? '',
         bearing: bearing ?? 0,
         marker: vehicleMarker(vehicle, route, activeBusOperators),
+        isStale,
       }
     }
     const update = () => {
@@ -3151,7 +3343,14 @@ export function MapCanvas({
             lon > view.getEast() + marginLon)
         )
           continue
-        moving.push({ id: vehicle.id, lat, lon, bearing, vehicle })
+        moving.push({
+          id: vehicle.id,
+          lat,
+          lon,
+          bearing,
+          isStale: Boolean(pose?.isStale || vehicle.trackingState === 'STALE'),
+          vehicle,
+        })
       }
       const setBuses = (sourceId: string, buses: DrawnBus[]) => {
         const source = mapRef.current?.getSource(sourceId) as GeoJSONSource | undefined
@@ -3286,6 +3485,33 @@ export function MapCanvas({
       duration: 800,
     })
   }, [line, mode, ready, sidebarCollapsed])
+
+  // Render multi-city unified journey legs, walking connections, waypoints & transfer markers.
+  const lastFocusedUjpRef = useRef('')
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    const map = mapRef.current
+    const legSource = map.getSource('ujp-journey-legs') as GeoJSONSource | undefined
+    const markerSource = map.getSource('ujp-journey-markers') as GeoJSONSource | undefined
+    if (!multiCityJourney) {
+      legSource?.setData(empty)
+      markerSource?.setData(empty)
+      lastFocusedUjpRef.current = ''
+      return
+    }
+    const geo = buildJourneyGeoJson(multiCityJourney)
+    legSource?.setData(geo.legs as FeatureCollection)
+    markerSource?.setData(geo.markers as FeatureCollection)
+    const focusKey = `${multiCityJourney.id}#${multiCityJourneyFocusCount}`
+    if (geo.bounds && lastFocusedUjpRef.current !== focusKey && !rideRef.current) {
+      lastFocusedUjpRef.current = focusKey
+      map.fitBounds(geo.bounds, {
+        padding: mapPadding(map, sidebarCollapsed),
+        maxZoom: 14.2,
+        duration: 750,
+      })
+    }
+  }, [multiCityJourney, multiCityJourneyFocusCount, ready, sidebarCollapsed])
 
   // Render active route stop markers (origin, destination, transfer, completed, next, upcoming)
   useEffect(() => {
