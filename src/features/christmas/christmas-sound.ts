@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  createAudioPlaylistController,
+  type AudioPlaylistController,
+} from '../../events/plugins/audio-playlist.plugin.ts'
 
 const VOLUME = 0.5
 const FADE_IN_MS = 1_200
@@ -30,104 +34,60 @@ export type ChristmasSound = {
 }
 
 /**
- * Christmas playlist: three songs in turn, repeating. Nothing is downloaded or played until a click
- * asks for it, so it never runs into autoplay rules. It stops with Christmas Mode and pauses while
- * the tab is hidden.
+ * Christmas playlist powered by the reusable `audio-playlist` plugin controller.
+ * Nothing is downloaded or played until a click asks for it; it stops with Christmas Mode,
+ * pauses while the tab is hidden, and removes all listeners on unmount.
  */
 export function useChristmasSound(enabled: boolean): ChristmasSound {
-  const [playing, setPlaying] = useState(false)
-  const [blocked, setBlocked] = useState(false)
-  const [songIndex, setSongIndex] = useState(0)
-  const audioRef = useRef<HTMLAudioElement | undefined>(undefined)
-  const songIndexRef = useRef(0)
-  const fadeRef = useRef<number | undefined>(undefined)
+  const controllerRef = useRef<AudioPlaylistController | undefined>(undefined)
+  const [state, setState] = useState({
+    playing: false,
+    blocked: false,
+    songTitle: CHRISTMAS_SONGS[0]!.title,
+  })
 
-  const stop = useCallback(() => {
-    window.clearInterval(fadeRef.current)
-    const audio = audioRef.current
-    audioRef.current = undefined
-    if (audio) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
+  useEffect(() => {
+    const controller = createAudioPlaylistController({
+      tracks: CHRISTMAS_SONGS.map((song, index) => ({
+        id: `christmas-track-${index}`,
+        title: song.title,
+        src: song.src,
+      })),
+      volume: VOLUME,
+      muted: false,
+      fadeInMs: FADE_IN_MS,
+      loop: true,
+    })
+    controllerRef.current = controller
+    const unsubscribe = controller.subscribe((next) => {
+      setState({
+        playing: next.playing,
+        blocked: next.blocked,
+        songTitle: next.track?.title ?? CHRISTMAS_SONGS[0]!.title,
+      })
+    })
+    return () => {
+      unsubscribe()
+      controller.dispose()
+      controllerRef.current = undefined
     }
-    setPlaying(false)
   }, [])
 
-  const fail = useCallback(
-    (audio: HTMLAudioElement, error: unknown) => {
-      // A pause or a song change also rejects play(); only the current song failing counts
-      if (audioRef.current !== audio || (error as DOMException)?.name === 'AbortError') return
-      stop()
-      setBlocked(true)
-    },
-    [stop],
-  )
-
-  const playSong = useCallback(
-    (index: number) => {
-      songIndexRef.current = index
-      setSongIndex(index)
-      setBlocked(false)
-      let audio = audioRef.current
-      if (!audio) {
-        const created = new Audio()
-        audio = created
-        audioRef.current = created
-        created.addEventListener('ended', () => {
-          if (audioRef.current === created) playSong(nextChristmasSongIndex(songIndexRef.current))
-        })
-        created.addEventListener('error', () => fail(created, undefined))
-        created.volume = 0
-        const startedAt = performance.now()
-        fadeRef.current = window.setInterval(() => {
-          const progress = Math.min(1, (performance.now() - startedAt) / FADE_IN_MS)
-          created.volume = VOLUME * progress
-          if (progress === 1) window.clearInterval(fadeRef.current)
-        }, 50)
-      }
-      const current = audio
-      current.src = CHRISTMAS_SONGS[index]!.src
-      setPlaying(true)
-      current.play().catch((error: unknown) => fail(current, error))
-    },
-    [fail],
-  )
+  useEffect(() => {
+    if (!enabled) controllerRef.current?.stop()
+  }, [enabled])
 
   const play = useCallback(() => {
-    if (!audioRef.current) playSong(songIndexRef.current)
-  }, [playSong])
+    controllerRef.current?.play()
+  }, [])
 
   const toggle = useCallback(() => {
-    setBlocked(false)
-    if (audioRef.current) stop()
-    else playSong(songIndexRef.current)
-  }, [playSong, stop])
+    controllerRef.current?.toggle()
+  }, [])
 
   const next = useCallback(() => {
-    playSong(nextChristmasSongIndex(songIndexRef.current))
-  }, [playSong])
+    controllerRef.current?.next()
+  }, [])
 
-  useEffect(() => {
-    if (!enabled) {
-      stop()
-      setBlocked(false)
-    }
-  }, [enabled, stop])
-
-  useEffect(() => {
-    const onVisibility = () => {
-      const audio = audioRef.current
-      if (!audio) return
-      if (document.hidden) audio.pause()
-      else audio.play().catch((error: unknown) => fail(audio, error))
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      stop()
-    }
-  }, [fail, stop])
-
-  return { playing, blocked, songTitle: CHRISTMAS_SONGS[songIndex]!.title, play, toggle, next }
+  return { ...state, play, toggle, next }
 }

@@ -104,6 +104,13 @@ try {
     await greeting(page).waitFor()
     await expectSnow2d(page, 1)
     await page.keyboard.press('Tab')
+    // Phase 3 places New Year Mode right after Christmas Mode in EventControls.
+    await page.evaluate(() =>
+      Promise.all(document.activeElement.getAnimations().map((animation) => animation.finished)),
+    )
+    const nyFocus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+    assert.equal(nyFocus, 'New Year Mode')
+    await page.keyboard.press('Tab')
     // The button transitions its outline colour
     await page.evaluate(() =>
       Promise.all(document.activeElement.getAnimations().map((animation) => animation.finished)),

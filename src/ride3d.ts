@@ -16,7 +16,10 @@ import {
 } from './features/bmtc/bus-road-scene.ts'
 import { createCityEnvironment, type CityEnvironment } from './features/city/city-environment3d.ts'
 import { sharedCityStreets } from './features/city/city-streets.ts'
-import type { ChristmasRideScene } from './features/christmas/christmas-ride-scene.ts'
+import {
+  createEvent3DSceneHost,
+  hasEvent3DScene,
+} from './events/ecosystem/event-3d-registry.ts'
 
 export type RideBusPoint = Omit<LiveBus, 'id'>
 
@@ -30,6 +33,8 @@ export type RideBusState = RideBusPoint & {
   /** History playback: positions are recorded, not live. */
   recorded?: boolean
   christmasMode?: boolean
+  /** Generic active event ID resolved through the dynamic 3D scene registry. */
+  activeEventId?: string
 }
 
 const MAX_OTHER_BUSES = 10
@@ -65,19 +70,11 @@ export function createRideBusLayer(
   let renderer: THREE.WebGLRenderer | undefined
   let city: CityEnvironment | undefined
   let street: { road?: BusRoad; scene: BusRoadScene } | undefined
-  let christmas: ChristmasRideScene | undefined
-  let christmasModule: typeof import('./features/christmas/christmas-ride-scene.ts') | undefined
-  let christmasRequested = false
   let lastRenderMs = 0
-
-  const loadChristmas = () => {
-    if (christmasRequested) return
-    christmasRequested = true
-    import('./features/christmas/christmas-ride-scene.ts').then(
-      (module) => (christmasModule = module),
-      (error: unknown) => console.warn('Christmas Mode could not be loaded in 3D:', error),
-    )
-  }
+  const seasonalEffects = createEvent3DSceneHost({
+    onLoaded: () => map?.triggerRepaint(),
+    onError: (error) => console.warn('Seasonal 3D effects could not be loaded:', error),
+  })
 
   return {
     id: 'bmtc-ride-bus',
@@ -116,11 +113,12 @@ export function createRideBusLayer(
       // The bus is the origin of the scene, which keeps coordinates small and exact
       const origin = MercatorCoordinate.fromLngLat([state.lon, state.lat])
       const metres = origin.meterInMercatorCoordinateUnits()
-      const festive = state.christmasMode === true
+      const activeEventId =
+        state.activeEventId ?? (state.christmasMode === true ? 'christmas' : undefined)
+      const festive = Boolean(activeEventId && hasEvent3DScene(activeEventId))
 
       if (state.road !== 'loading' && (!street || (state.road && street.road !== state.road))) {
-        christmas?.dispose()
-        christmas = undefined
+        seasonalEffects.resetScene()
         street?.scene.dispose()
         street = {
           road: state.road,
@@ -178,14 +176,12 @@ export function createRideBusLayer(
       const outside = state.camera !== 'front' && state.camera !== 'window'
       sightline.aim(eye, outside)
 
-      if (!festive || !street) {
-        christmas?.dispose()
-        christmas = undefined
-      } else if (!christmasModule) {
-        loadChristmas()
-      } else {
+      const effectsActive = seasonalEffects.sync(
+        festive && street !== undefined ? activeEventId : undefined,
+        () => {
+        if (!street || !renderer || !city) return undefined
         const { leg } = street.scene
-        christmas ??= christmasModule.createChristmasRideScene({
+        return {
           renderer,
           scene,
           camera,
@@ -196,29 +192,31 @@ export function createRideBusLayer(
           reducedMotion,
           compact,
           trackSnow: false,
+        }
+      })
+      if (effectsActive) {
+        seasonalEffects.update({
+          timeSec: nowMs / 1000,
+          dtSec,
+          lighting: mode,
+          reducedMotion,
+          frameOrigin: origin,
+          frameMetres: metres,
+          baseZMeters: 0,
+          focus: { x: 0, y: 0, bearing: state.bearing ?? 0 },
+          surfaceVisible: true,
+          trainsVisible: true,
+          cars: [],
+          consists: [],
+          projectLonLat: (lon, lat) => {
+            const point = MercatorCoordinate.fromLngLat([lon, lat])
+            return { x: (point.x - origin.x) / metres, y: (origin.y - point.y) / metres }
+          },
+          projection: viewProjection,
+          viewportWidth: renderer.domElement.width,
+          viewportHeight: renderer.domElement.height,
         })
       }
-      christmas?.update({
-        timeSec: nowMs / 1000,
-        dtSec,
-        lighting: mode,
-        reducedMotion,
-        frameOrigin: origin,
-        frameMetres: metres,
-        baseZMeters: 0,
-        focus: { x: 0, y: 0, bearing: state.bearing ?? 0 },
-        surfaceVisible: true,
-        trainsVisible: true,
-        cars: [],
-        consists: [],
-        projectLonLat: (lon, lat) => {
-          const point = MercatorCoordinate.fromLngLat([lon, lat])
-          return { x: (point.x - origin.x) / metres, y: (origin.y - point.y) / metres }
-        },
-        projection: viewProjection,
-        viewportWidth: renderer.domElement.width,
-        viewportHeight: renderer.domElement.height,
-      })
 
       renderer.resetState()
       renderer.clearDepth()
@@ -228,8 +226,7 @@ export function createRideBusLayer(
       shaders.render(renderer, scene, camera)
     },
     onRemove() {
-      christmas?.dispose()
-      christmas = undefined
+      seasonalEffects.dispose()
       street?.scene.dispose()
       street = undefined
       buses.dispose()

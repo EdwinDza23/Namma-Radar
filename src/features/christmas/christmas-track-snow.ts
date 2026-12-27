@@ -5,10 +5,6 @@ import type { RideLightingMode } from '../../core/tracking.ts'
 import type { TrackElevationSampler } from '../metro/metro-elevation.ts'
 import type { TrackFrameSample, TrackFrameSampler } from '../metro/metro-environment3d.ts'
 import {
-  METRO_DOUBLE_TRACK_DECK_HALF_WIDTH_METERS,
-  METRO_TRACK_HALF_SPACING_METERS,
-} from '../metro/metro-track-geometry.ts'
-import {
   CHRISTMAS_TRACK_SNOW_ACCUMULATE_SEC,
   CHRISTMAS_TRACK_SNOW_BERM_RECOVERY_SEC,
   CHRISTMAS_TRACK_SNOW_CHUNK_METERS,
@@ -82,9 +78,30 @@ export type TrackSnowMeshEntry = {
   setVisible: (visible: boolean) => void
 }
 
+export type TrackSnowGeometrySpec = {
+  /** Half width of the elevated double-track deck in meters. */
+  deckHalfWidthMeters: number
+  /** Half of center-to-center spacing between parallel tracks in meters. */
+  trackHalfSpacingMeters: number
+  /** Half gauge of a single track's steel rails in meters. */
+  railHalfGaugeMeters?: number
+  /** Half width clearance inside station platforms in meters. */
+  stationHalfWidthMeters?: number
+}
+
+/** Standard Namma Metro viaduct dimensions used as fallback when callers omit `trackGeometry`. */
+export const DEFAULT_TRACK_SNOW_GEOMETRY: Required<TrackSnowGeometrySpec> = {
+  deckHalfWidthMeters: 4.3,
+  trackHalfSpacingMeters: 2.1,
+  railHalfGaugeMeters: 0.72,
+  stationHalfWidthMeters: 3.84,
+}
+
 export type ChristmasTrackSnowOptions = {
   /** Optional external resource tracker; when omitted, an owned tracker is created and disposed on `dispose()`. */
   tracker?: ThreeResourceTracker
+  /** Injected track geometry dimensions so the snow plugin stays decoupled from Metro constants. */
+  trackGeometry?: TrackSnowGeometrySpec
   /** Initial lighting preset. */
   lighting?: RideLightingMode
   /** Enables reduced-motion limits (fewer scatter particles, gentler dynamics). */
@@ -179,6 +196,8 @@ const TRACK_SNOW_VERTEX_SHADER = /* glsl */ `
   uniform vec3 uLegToGrid;
   uniform float uAccumulation;
   uniform float uMaxSnowHeight;
+  uniform float uTrackHalfSpacing;
+  uniform float uRailHalfGauge;
 
   varying float vCoverage;
   varying float vClear;
@@ -217,9 +236,9 @@ const TRACK_SNOW_VERTEX_SHADER = /* glsl */ `
     float plinthMask = 1.0 - smoothstep(0.30, 0.58, absLat);
     float effectiveClear = clearAmt * mix(0.95, 0.16, plinthMask);
 
-    // Subtle groove around steel rail heads (±2.1 ± 0.72m) so rails emerge cleanly through light snow
-    float relTrack = abs(absLat - ${METRO_TRACK_HALF_SPACING_METERS.toFixed(2)});
-    float railDist = abs(relTrack - 0.72);
+    // Subtle groove around steel rail heads so rails emerge cleanly through light snow
+    float relTrack = abs(absLat - uTrackHalfSpacing);
+    float railDist = abs(relTrack - uRailHalfGauge);
     float railGroove = mix(0.28, 1.0, smoothstep(0.03, 0.18, railDist));
     // Protect central divider ridge from rail groove
     railGroove = mix(railGroove, 1.0, plinthMask);
@@ -417,6 +436,7 @@ function sampleSnowCrossSections(
   elevSampler: TrackElevationSampler,
   stationCenters: readonly number[],
   compact: boolean,
+  geometrySpec: Required<TrackSnowGeometrySpec>,
 ): { frame: TrackFrameSample; metroZ: number; exposure: number; halfWidth: number }[][] {
   const total = sampler.totalLength
   if (total < 1) return []
@@ -461,8 +481,8 @@ function sampleSnowCrossSections(
   }
 
   const sorted = [...distSet].sort((a, b) => a - b)
-  const openHalfW = METRO_DOUBLE_TRACK_DECK_HALF_WIDTH_METERS - 0.18 // 4.12m (snug inside ±4.3m parapets)
-  const stationHalfW = 3.84 // clears inner platform walls at ±3.95m with zero clipping
+  const openHalfW = geometrySpec.deckHalfWidthMeters - 0.18
+  const stationHalfW = geometrySpec.stationHalfWidthMeters
 
   const spans: {
     frame: TrackFrameSample
@@ -532,9 +552,20 @@ export function buildTrackSnowRibbonGeometry(params: {
   elevSampler: TrackElevationSampler
   stationCenters: readonly number[]
   compact?: boolean
+  trackGeometry?: TrackSnowGeometrySpec
 }): THREE.BufferGeometry | null {
-  const { sampler, elevSampler, stationCenters, compact = false } = params
-  const spans = sampleSnowCrossSections(sampler, elevSampler, stationCenters, compact)
+  const { sampler, elevSampler, stationCenters, compact = false, trackGeometry } = params
+  const geometrySpec: Required<TrackSnowGeometrySpec> = {
+    deckHalfWidthMeters:
+      trackGeometry?.deckHalfWidthMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.deckHalfWidthMeters,
+    trackHalfSpacingMeters:
+      trackGeometry?.trackHalfSpacingMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.trackHalfSpacingMeters,
+    railHalfGaugeMeters:
+      trackGeometry?.railHalfGaugeMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.railHalfGaugeMeters,
+    stationHalfWidthMeters:
+      trackGeometry?.stationHalfWidthMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.stationHalfWidthMeters,
+  }
+  const spans = sampleSnowCrossSections(sampler, elevSampler, stationCenters, compact, geometrySpec)
   if (spans.length === 0) return null
 
   const latSegs = compact ? 8 : 12
@@ -565,7 +596,7 @@ export function buildTrackSnowRibbonGeometry(params: {
       count: indices.length - start,
       x: (minX + maxX) / 2,
       y: (minY + maxY) / 2,
-      radius: Math.hypot(maxX - minX, maxY - minY) / 2 + METRO_DOUBLE_TRACK_DECK_HALF_WIDTH_METERS,
+      radius: Math.hypot(maxX - minX, maxY - minY) / 2 + geometrySpec.deckHalfWidthMeters,
     })
   }
 
@@ -635,6 +666,18 @@ export function createChristmasTrackSnowSystem(
   const ownsTracker = !options.tracker
   const tracker = options.tracker ?? createThreeResourceTracker()
   const compact = Boolean(options.compact)
+  const geometrySpec: Required<TrackSnowGeometrySpec> = {
+    deckHalfWidthMeters:
+      options.trackGeometry?.deckHalfWidthMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.deckHalfWidthMeters,
+    trackHalfSpacingMeters:
+      options.trackGeometry?.trackHalfSpacingMeters ??
+      DEFAULT_TRACK_SNOW_GEOMETRY.trackHalfSpacingMeters,
+    railHalfGaugeMeters:
+      options.trackGeometry?.railHalfGaugeMeters ?? DEFAULT_TRACK_SNOW_GEOMETRY.railHalfGaugeMeters,
+    stationHalfWidthMeters:
+      options.trackGeometry?.stationHalfWidthMeters ??
+      DEFAULT_TRACK_SNOW_GEOMETRY.stationHalfWidthMeters,
+  }
   const initialReduced = Boolean(options.reducedMotion)
   const initialLighting: RideLightingMode = options.lighting ?? 'day'
   const lightPreset = CHRISTMAS_TRACK_SNOW_LIGHTING[initialLighting]
@@ -1073,6 +1116,7 @@ export function createChristmasTrackSnowSystem(
       elevSampler: leg.elevSampler,
       stationCenters: leg.stationCenters,
       compact,
+      trackGeometry: geometrySpec,
     })
     if (!geo) return null
 
@@ -1098,6 +1142,8 @@ export function createChristmasTrackSnowSystem(
           uLegToGrid: { value: legToGrid },
           uAccumulation: sharedAccumulation,
           uMaxSnowHeight: sharedMaxSnowHeight,
+          uTrackHalfSpacing: { value: geometrySpec.trackHalfSpacingMeters },
+          uRailHalfGauge: { value: geometrySpec.railHalfGaugeMeters },
           uSnowColor: { value: sharedSnowColor },
           uShadowTint: { value: sharedShadowTint },
           uSparkleColor: { value: sharedSparkleColor },

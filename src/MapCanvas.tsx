@@ -85,7 +85,9 @@ import { serviceTypeFor, vehicleMarker } from './vehicleMarkers'
 import { Button } from './components/ui/button'
 import { Compass, House, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
 
-const ChristmasSnowOverlay = lazy(() => import('./features/christmas/christmas-snow-overlay'))
+import type { ActiveMapEvent } from './events/shared/use-event-studio'
+
+const EventParticleOverlay = lazy(() => import('./events/shared/event-particle-overlay'))
 
 export { decodePolyline }
 
@@ -171,6 +173,7 @@ type Props = {
   /** Exact position of every bus stop, for the 3D street. */
   busStops?: ReadonlyMap<string, Stop>
   christmasMode?: boolean
+  activeEvent?: ActiveMapEvent
 }
 
 const BMTC_LAYER_IDS = [
@@ -572,6 +575,7 @@ export function MapCanvas({
   onBusTelemetry,
   busStops,
   christmasMode = false,
+  activeEvent,
 }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapInstance | null>(null)
@@ -608,6 +612,7 @@ export function MapCanvas({
   const rideRef = useRef(ride)
   const mapTimestampRef = useRef(mapTimestamp)
   const christmasModeRef = useRef(Boolean(christmasMode))
+  const activeEventIdRef = useRef<string | undefined>(activeEvent?.id)
   const wasRiding = useRef(false)
   const returnView = useRef<
     | {
@@ -745,6 +750,7 @@ export function MapCanvas({
   highlightRouteRef.current = highlightRouteId
   mapTimestampRef.current = mapTimestamp
   christmasModeRef.current = Boolean(christmasMode)
+  activeEventIdRef.current = activeEvent?.id ?? (christmasMode ? 'christmas' : undefined)
 
   useEffect(() => {
     if (!container.current) return
@@ -1507,6 +1513,7 @@ export function MapCanvas({
                   camera: currentRide.camera,
                   lighting: currentRide.lighting,
                   christmasMode: christmasModeRef.current,
+                  activeEventId: activeEventIdRef.current,
                   road: road ?? (trip === 'loading' ? 'loading' : undefined),
                   others: placeBuses(nearby, busMotion, now),
                   recorded: typeof mapTimestampRef.current === 'number',
@@ -1678,6 +1685,7 @@ export function MapCanvas({
                     destinationLabel: destLabel,
                     focusOrigin: { lat: selected.lat, lon: selected.lon },
                     christmasMode: christmasModeRef.current,
+                    activeEventId: activeEventIdRef.current,
                     sceneLiftMeters: metroSceneLiftRef.current,
                     buses: busesAround(selected),
                     trains: activeList.map((t) => {
@@ -1733,6 +1741,7 @@ export function MapCanvas({
                   lighting: currentRide.lighting,
                   destinationLabel: legDestName ?? 'NAMMA METRO',
                   christmasMode: christmasModeRef.current,
+                  activeEventId: activeEventIdRef.current,
                   sceneLiftMeters: metroSceneLiftRef.current,
                   buses: busesAround(leadCar),
                   trains:
@@ -2924,11 +2933,29 @@ export function MapCanvas({
       }
     >
       <div className="map-host" ref={container} />
-      {christmasMode && !(isRiding && activeRideCamera !== 'map' && rideLayerState === 'ready') && (
-        <Suspense fallback={null}>
-          <ChristmasSnowOverlay active mapTheme={mapTheme} />
-        </Suspense>
-      )}
+      {(() => {
+        const show3DEvent = isRiding && activeRideCamera !== 'map' && rideLayerState === 'ready'
+        const resolvedEvent: ActiveMapEvent | undefined =
+          activeEvent ??
+          (christmasMode
+            ? {
+                id: 'christmas',
+                particleLayers: [{ preset: 'snow', maxParticles: 90, reducedParticles: 28 }],
+                supports3DScene: true,
+              }
+            : undefined)
+        if (!resolvedEvent || resolvedEvent.particleLayers.length === 0) return null
+        if (show3DEvent && resolvedEvent.supports3DScene) return null
+        return (
+          <Suspense fallback={null}>
+            <EventParticleOverlay
+              eventId={resolvedEvent.id}
+              layers={resolvedEvent.particleLayers}
+              mapTheme={mapTheme}
+            />
+          </Suspense>
+        )
+      })()}
       {mode === 'bmtc' && !ride && busClusterTooltip && (
         <div
           className={`stop-cluster-tooltip is-${busClusterTooltip.placement}`}

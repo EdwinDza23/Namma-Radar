@@ -32,6 +32,7 @@ import {
   RotateCcw,
   Route as RouteIcon,
   Search,
+  SlidersHorizontal,
   Sun,
   TrainFront,
   X,
@@ -130,12 +131,9 @@ import { loadMetroScheduleProvider } from './features/metro/metro-schedule-provi
 import { MetroFleetTrainCard } from './features/metro/components/metro-fleet-panel'
 import { MetroNetworkFilters } from './features/metro/components/metro-network-filters'
 import { MetroSidebar } from './features/metro/components/metro-sidebar'
-import {
-  resolveInitialChristmasMode,
-  saveChristmasMode,
-} from './features/christmas/christmas-config'
-import { ChristmasControls } from './features/christmas/christmas-controls'
-import { useChristmasSound } from './features/christmas/christmas-sound'
+import { EventControls } from './events/shared/event-controls'
+import { getEventButtonSelector, useEventStudio } from './events/shared/use-event-studio'
+import { EventsAdminErrorBoundary } from './events/admin/components/EventsAdminErrorBoundary'
 import { decodePolyline } from './core/polyline'
 import type { MapBounds } from './MapCanvas'
 import { Button } from './components/ui/button'
@@ -159,8 +157,11 @@ const mapCanvasModule = Promise.all([import('./MapCanvas'), warmMapShaders()]).t
 )
 const MapCanvas = lazy(() => mapCanvasModule)
 
-// Loaded on first use, so Motion costs nothing while Christmas Mode stays off
-const ChristmasGreeting = lazy(() => import('./features/christmas/christmas-greeting'))
+// Loaded on first use, so Motion costs nothing while seasonal events stay off
+const EventGreeting = lazy(() => import('./events/shared/event-greeting'))
+
+// Loaded on first use, keeping the Events Studio admin dashboard out of the initial map bundle
+const EventsAdminDashboard = lazy(() => import('./events/admin/pages/EventsAdminDashboard'))
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -450,11 +451,30 @@ function StopPicker({
 
 function App() {
   const [transportMode, setTransportMode] = useState<TransportMode>(DEFAULT_TRANSPORT_MODE)
-  const [christmasMode, setChristmasMode] = useState<boolean>(() => resolveInitialChristmasMode())
-  const christmasSound = useChristmasSound(christmasMode)
-  // Keeps the greeting mounted after the mode turns off, so it can animate out
-  const christmasSeenRef = useRef(false)
-  christmasSeenRef.current ||= christmasMode
+  const eventStudio = useEventStudio()
+  const christmasMode = eventStudio.christmasMode
+  const [eventsAdminOpen, setEventsAdminOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    const params = new URLSearchParams(window.location.search)
+    return params.get('admin') === 'events' || params.get('studio') === '1'
+  })
+  const closeEventsAdmin = useCallback(() => {
+    setEventsAdminOpen(false)
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    let changed = false
+    if (url.searchParams.has('admin')) {
+      url.searchParams.delete('admin')
+      changed = true
+    }
+    if (url.searchParams.has('studio')) {
+      url.searchParams.delete('studio')
+      changed = true
+    }
+    if (changed) {
+      window.history.replaceState(window.history.state, '', url)
+    }
+  }, [])
   const themeControlsRef = useRef<HTMLDivElement>(null)
   const activeModeRef = useRef<TransportMode>(DEFAULT_TRANSPORT_MODE)
   const modeEpochRef = useRef(0)
@@ -2024,17 +2044,12 @@ function App() {
     return false
   }
 
-  const toggleChristmasMode = () => {
-    // Started inside the click, which is what lets the browser play it
-    if (!christmasMode) christmasSound.play()
-    setChristmasMode(!christmasMode)
-    saveChristmasMode(!christmasMode)
-  }
   const rideChristmasControls = (
-    <ChristmasControls
-      enabled={christmasMode}
-      onToggle={toggleChristmasMode}
-      sound={christmasSound}
+    <EventControls
+      events={eventStudio.events}
+      activeEventId={eventStudio.activeEventId}
+      onToggleEvent={eventStudio.toggleEvent}
+      sound={eventStudio.sound}
       variant="ghost"
       buttonClassName="ride-top-btn"
     />
@@ -2042,7 +2057,8 @@ function App() {
 
   return (
     <main
-      className={`app-shell${isAnyRiding ? ' is-riding' : ''}${christmasMode ? ' is-christmas' : ''}`}
+      className={`app-shell${isAnyRiding ? ' is-riding' : ''}${eventStudio.activeClassName ? ` ${eventStudio.activeClassName}` : ''}`}
+      style={eventStudio.activeThemeStyle}
     >
       <Suspense fallback={<div className="map-canvas" />}>
         <MapCanvas
@@ -2121,6 +2137,7 @@ function App() {
           onBusTelemetry={handleBusTelemetry}
           busStops={stopMap}
           christmasMode={christmasMode}
+          activeEvent={eventStudio.activeMapEvent}
         />
       </Suspense>
 
@@ -2170,17 +2187,36 @@ function App() {
               <span>Namma Metro</span>
             </ToggleGroupItem>
           </ToggleGroup>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="events-studio-trigger"
+            onClick={() => setEventsAdminOpen(true)}
+            aria-label="Events Studio Admin"
+            title="Open Events Studio Admin Dashboard"
+          >
+            <SlidersHorizontal size={16} />
+          </Button>
         </div>
 
-        {christmasSeenRef.current && (
+        {eventStudio.lastGreeting && (
           <Suspense fallback={null}>
-            <ChristmasGreeting
-              active={christmasMode}
-              onDismiss={() =>
-                themeControlsRef.current
-                  ?.querySelector<HTMLButtonElement>('.christmas-button')
-                  ?.focus()
-              }
+            <EventGreeting
+              eventId={eventStudio.lastGreeting.eventId}
+              active={Boolean(eventStudio.activeGreeting)}
+              title={eventStudio.lastGreeting.title}
+              subtitle={eventStudio.lastGreeting.subtitle}
+              icon={eventStudio.lastGreeting.icon}
+              badgeLabel={eventStudio.lastGreeting.badgeLabel}
+              ctaLabel={eventStudio.lastGreeting.ctaLabel}
+              ctaUrl={eventStudio.lastGreeting.ctaUrl}
+              storageKey={eventStudio.lastGreeting.storageKey}
+              dismissAriaLabel={eventStudio.lastGreeting.dismissAriaLabel}
+              onDismiss={() => {
+                const selector = getEventButtonSelector(eventStudio.lastGreeting?.eventId)
+                themeControlsRef.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+              }}
             />
           </Suspense>
         )}
@@ -3197,10 +3233,11 @@ function App() {
               <Icon size={16} />
             </Button>
           ))}
-          <ChristmasControls
-            enabled={christmasMode}
-            onToggle={toggleChristmasMode}
-            sound={christmasSound}
+          <EventControls
+            events={eventStudio.events}
+            activeEventId={eventStudio.activeEventId}
+            onToggleEvent={eventStudio.toggleEvent}
+            sound={eventStudio.sound}
             variant="outline"
             buttonClassName="theme-button"
           />
@@ -3412,6 +3449,14 @@ function App() {
           </Button>
         </DialogContent>
       </Dialog>
+
+      {eventsAdminOpen && (
+        <EventsAdminErrorBoundary onClose={closeEventsAdmin}>
+          <Suspense fallback={null}>
+            <EventsAdminDashboard open={eventsAdminOpen} onClose={closeEventsAdmin} />
+          </Suspense>
+        </EventsAdminErrorBoundary>
+      )}
     </main>
   )
 }
