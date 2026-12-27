@@ -36,6 +36,7 @@ import {
   type CityUrlSyncResult,
 } from '../cities/url-sync.ts'
 import { cityCacheManager } from '../data/cache.ts'
+import { journeyGraphCache } from '../core/transit/journey/graph.ts'
 import { clearCityStreetsCache } from '../features/city/city-streets.ts'
 import { clearCityTilesCache } from '../features/city/city-tiles.ts'
 import type { LocalProjection } from '../core/geo.ts'
@@ -98,6 +99,7 @@ export function CityProvider({ children, initialCityId }: CityProviderProps) {
       cityAbortRef.current.abort()
       cityAbortRef.current = new AbortController()
       cityCacheManager.clearCity(previousCityId)
+      journeyGraphCache.clearCity(previousCityId)
       clearCityStreetsCache(previousCityId)
       clearCityTilesCache(previousCityId)
 
@@ -142,15 +144,18 @@ export function CityProvider({ children, initialCityId }: CityProviderProps) {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [applyCityTransition])
 
-  // Persist last selected operational city using versioned platform storage key.
+  // Persist last selected operational city and sync document title for assistive tech & tabs.
   useEffect(() => {
     if (typeof window === 'undefined') return
+    if (typeof document !== 'undefined') {
+      document.title = `${resolved.city.branding.appName} — ${resolved.city.name}`
+    }
     try {
       window.localStorage.setItem('namma-radar:v1:last-city', resolved.city.id)
     } catch {
       // Ignore storage quota/privacy failures.
     }
-  }, [resolved.city.id])
+  }, [resolved.city.branding.appName, resolved.city.id, resolved.city.name])
 
   // Abort active requests when provider unmounts.
   useEffect(() => {

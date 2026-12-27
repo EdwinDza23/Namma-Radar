@@ -3607,6 +3607,7 @@ export function MapCanvas({
   return (
     <div
       className={`map-canvas${isRiding ? ' is-riding' : ''}`}
+      role="region"
       aria-label={
         mode === 'metro'
           ? `Interactive map of ${activeCity.name} Metro lines and stations`

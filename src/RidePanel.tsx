@@ -179,10 +179,16 @@ export function RidePanel({
   const resetIdleTimer = useCallback(() => {
     setIdleHidden(false)
     if (idleTimerRef.current !== undefined) window.clearTimeout(idleTimerRef.current)
-    if (!visible || !isPlaying || hoveringControlsRef.current) return
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    if (!visible || !isPlaying || hoveringControlsRef.current || prefersReducedMotion) return
     idleTimerRef.current = window.setTimeout(() => {
-      if (!hoveringControlsRef.current) setIdleHidden(true)
-    }, 5200)
+      const hasFocusInside = Boolean(
+        typeof document !== 'undefined' && document.activeElement?.closest('.ride-hud'),
+      )
+      if (!hoveringControlsRef.current && !hasFocusInside) setIdleHidden(true)
+    }, 10_000)
   }, [isPlaying, visible])
 
   useEffect(() => {

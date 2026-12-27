@@ -53,6 +53,8 @@ export interface JourneyNetworkInput {
   scheduleModes?: readonly TransitMode[]
   /** Optional pre-computed shape decoder override. */
   hasRoadShapes?: boolean
+  /** Skip building spatial walking transfer edges (used for lightweight stop-search graphs). */
+  skipWalkEdges?: boolean
 }
 
 export interface NodePatternOccurrence {
@@ -194,17 +196,6 @@ export function buildJourneyGraph(input: JourneyNetworkInput): JourneyGraph {
     }
   }
 
-  // Build spatial grid for fast nearby walking transfer edge discovery.
-  // 1 deg lat ~= 111,195 m, so cell size covers maxTransferWalkMeters with safe neighbor scan.
-  const cellDeg = Math.max(0.0025, maxTransferWalkMeters / 90_000)
-  const grid = new Map<string, JourneyStopNode[]>()
-  for (const node of searchableNodes) {
-    const key = gridKey(node.lat, node.lon, cellDeg)
-    const bucket = grid.get(key) ?? []
-    bucket.push(node)
-    grid.set(key, bucket)
-  }
-
   const walkEdgesMutable = new Map<string, JourneyWalkEdge[]>()
   let walkEdgeCount = 0
 
@@ -222,75 +213,89 @@ export function buildJourneyGraph(input: JourneyNetworkInput): JourneyGraph {
     walkEdgeCount++
   }
 
-  // Add official transfers first (even if slightly above default radius or same station).
-  for (const rule of officialTransfersByPair.values()) {
-    const from = nodesByKey.get(rule.fromNodeKey)!
-    const to = nodesByKey.get(rule.toNodeKey)!
-    const dist = from.key === to.key ? 0 : distanceMeters(from.lat, from.lon, to.lat, to.lon)
-    const durationSec =
-      rule.minTransferTimeSec && rule.minTransferTimeSec > 0
-        ? rule.minTransferTimeSec
-        : Math.max(60, Math.round(dist / WALK_SPEED_MPS))
-    addWalkEdge({
-      fromNodeKey: from.key,
-      toNodeKey: to.key,
-      distanceMeters: dist,
-      durationSec,
-      isOfficialTransfer: true,
-      minTransferTimeSec: rule.minTransferTimeSec,
-      sourceLabel: rule.sourceLabel,
-    })
-  }
-
-  // Add spatial proximity walking edges (supports bus-to-bus, bus-to-metro, metro-to-bus, cross-operator).
-  for (const from of searchableNodes) {
-    const cLat = Math.floor(from.lat / cellDeg)
-    const cLon = Math.floor(from.lon / cellDeg)
-    const candidates: JourneyWalkEdge[] = []
-
-    for (let dLat = -1; dLat <= 1; dLat++) {
-      for (let dLon = -1; dLon <= 1; dLon++) {
-        const neighbors = grid.get(`${cLat + dLat},${cLon + dLon}`)
-        if (!neighbors) continue
-        for (const to of neighbors) {
-          if (to.key === from.key) continue
-          const pairKey = `${from.key}->${to.key}`
-          if (forbiddenPairs.has(pairKey)) continue
-          const dist = distanceMeters(from.lat, from.lon, to.lat, to.lon)
-          if (dist > maxTransferWalkMeters) continue
-          const isCrossMode = from.modes.some((m) => !to.modes.includes(m))
-          // Avoid ultra-dense same-mode edges far away; keep nearby bus stops and all cross-mode links.
-          const limit = isCrossMode ? maxTransferWalkMeters : Math.min(maxTransferWalkMeters, 400)
-          if (dist > limit) continue
-          candidates.push({
-            fromNodeKey: from.key,
-            toNodeKey: to.key,
-            distanceMeters: dist,
-            durationSec: Math.max(30, Math.round(dist / WALK_SPEED_MPS)),
-            isOfficialTransfer: false,
-          })
-        }
-      }
+  // Add spatial proximity walking edges (skipped when building lightweight autocomplete-only graphs).
+  if (!input.skipWalkEdges) {
+    // Build spatial grid for fast nearby walking transfer edge discovery.
+    // 1 deg lat ~= 111,195 m, so cell size covers maxTransferWalkMeters with safe neighbor scan.
+    const cellDeg = Math.max(0.0025, maxTransferWalkMeters / 90_000)
+    const grid = new Map<string, JourneyStopNode[]>()
+    for (const node of searchableNodes) {
+      const key = gridKey(node.lat, node.lon, cellDeg)
+      const bucket = grid.get(key) ?? []
+      bucket.push(node)
+      grid.set(key, bucket)
     }
 
-    // Cap edges per node (prioritizing cross-mode interchanges and closest stops) to bound search branching.
-    candidates.sort((a, b) => {
-      const aNode = nodesByKey.get(a.toNodeKey)!
-      const bNode = nodesByKey.get(b.toNodeKey)!
-      const aCross = from.modes.some((m) => !aNode.modes.includes(m)) ? 0 : 1
-      const bCross = from.modes.some((m) => !bNode.modes.includes(m)) ? 0 : 1
-      return aCross - bCross || a.distanceMeters - b.distanceMeters
-    })
-    const crossMode = candidates.filter((c) => {
-      const toNode = nodesByKey.get(c.toNodeKey)!
-      return from.modes.some((m) => !toNode.modes.includes(m))
-    })
-    const sameMode = candidates.filter((c) => {
-      const toNode = nodesByKey.get(c.toNodeKey)!
-      return !from.modes.some((m) => !toNode.modes.includes(m))
-    })
-    for (const edge of [...crossMode.slice(0, 6), ...sameMode.slice(0, 8)]) {
-      addWalkEdge(edge)
+    // Add official transfers first (even if slightly above default radius or same station).
+    for (const rule of officialTransfersByPair.values()) {
+      const from = nodesByKey.get(rule.fromNodeKey)!
+      const to = nodesByKey.get(rule.toNodeKey)!
+      const dist = from.key === to.key ? 0 : distanceMeters(from.lat, from.lon, to.lat, to.lon)
+      const durationSec =
+        rule.minTransferTimeSec && rule.minTransferTimeSec > 0
+          ? rule.minTransferTimeSec
+          : Math.max(60, Math.round(dist / WALK_SPEED_MPS))
+      addWalkEdge({
+        fromNodeKey: from.key,
+        toNodeKey: to.key,
+        distanceMeters: dist,
+        durationSec,
+        isOfficialTransfer: true,
+        minTransferTimeSec: rule.minTransferTimeSec,
+        sourceLabel: rule.sourceLabel,
+      })
+    }
+
+    // Add spatial proximity walking edges (supports bus-to-bus, bus-to-metro, metro-to-bus, cross-operator).
+    for (const from of searchableNodes) {
+      const cLat = Math.floor(from.lat / cellDeg)
+      const cLon = Math.floor(from.lon / cellDeg)
+      const candidates: JourneyWalkEdge[] = []
+
+      for (let dLat = -1; dLat <= 1; dLat++) {
+        for (let dLon = -1; dLon <= 1; dLon++) {
+          const neighbors = grid.get(`${cLat + dLat},${cLon + dLon}`)
+          if (!neighbors) continue
+          for (const to of neighbors) {
+            if (to.key === from.key) continue
+            const pairKey = `${from.key}->${to.key}`
+            if (forbiddenPairs.has(pairKey)) continue
+            const dist = distanceMeters(from.lat, from.lon, to.lat, to.lon)
+            if (dist > maxTransferWalkMeters) continue
+            const isCrossMode = from.modes.some((m) => !to.modes.includes(m))
+            // Avoid ultra-dense same-mode edges far away; keep nearby bus stops and all cross-mode links.
+            const limit = isCrossMode ? maxTransferWalkMeters : Math.min(maxTransferWalkMeters, 400)
+            if (dist > limit) continue
+            candidates.push({
+              fromNodeKey: from.key,
+              toNodeKey: to.key,
+              distanceMeters: dist,
+              durationSec: Math.max(30, Math.round(dist / WALK_SPEED_MPS)),
+              isOfficialTransfer: false,
+            })
+          }
+        }
+      }
+
+      // Cap edges per node (prioritizing cross-mode interchanges and closest stops) to bound search branching.
+      candidates.sort((a, b) => {
+        const aNode = nodesByKey.get(a.toNodeKey)!
+        const bNode = nodesByKey.get(b.toNodeKey)!
+        const aCross = from.modes.some((m) => !aNode.modes.includes(m)) ? 0 : 1
+        const bCross = from.modes.some((m) => !bNode.modes.includes(m)) ? 0 : 1
+        return aCross - bCross || a.distanceMeters - b.distanceMeters
+      })
+      const crossMode = candidates.filter((c) => {
+        const toNode = nodesByKey.get(c.toNodeKey)!
+        return from.modes.some((m) => !toNode.modes.includes(m))
+      })
+      const sameMode = candidates.filter((c) => {
+        const toNode = nodesByKey.get(c.toNodeKey)!
+        return !from.modes.some((m) => !toNode.modes.includes(m))
+      })
+      for (const edge of [...crossMode.slice(0, 6), ...sameMode.slice(0, 8)]) {
+        addWalkEdge(edge)
+      }
     }
   }
 

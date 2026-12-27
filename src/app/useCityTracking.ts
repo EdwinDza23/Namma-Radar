@@ -96,6 +96,7 @@ export function useCityTracking(options: UseCityTrackingOptions): UseCityTrackin
     const tickTimer =
       freshnessTickMs > 0
         ? window.setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
             orchestrator.tickFreshness()
           }, freshnessTickMs)
         : undefined

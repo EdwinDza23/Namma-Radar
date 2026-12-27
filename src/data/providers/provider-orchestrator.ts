@@ -243,7 +243,11 @@ export function createMultiProviderOrchestrator(
     onUpdate?.(currentSnapshot)
   }
 
-  const applyAdapterResult = (adapter: LiveTrackingProviderAdapter, result: AdapterFeedResult) => {
+  const applyAdapterResult = (
+    adapter: LiveTrackingProviderAdapter,
+    result: AdapterFeedResult,
+    options?: { skipEmit?: boolean },
+  ) => {
     if (disposed || !isCityEpochCurrent(cityEpoch, getCurrentEpoch)) return
     const id = adapter.provider.id
     const state = policyStates.get(id)!
@@ -257,7 +261,7 @@ export function createMultiProviderOrchestrator(
         state,
       ),
     )
-    emit()
+    if (!options?.skipEmit) emit()
   }
 
   const refreshProvider = async (
@@ -310,7 +314,7 @@ export function createMultiProviderOrchestrator(
         if (controller.signal.aborted || disposed || !isCityEpochCurrent(cityEpoch, getCurrentEpoch)) {
           return
         }
-        applyAdapterResult(adapter, result)
+        applyAdapterResult(adapter, result, { skipEmit: true })
       } catch (error) {
         if (
           controller.signal.aborted ||
@@ -339,7 +343,6 @@ export function createMultiProviderOrchestrator(
             state,
           ),
         )
-        emit()
       } finally {
         callOptions?.signal?.removeEventListener('abort', linkParent)
         if (abortControllers.get(providerId) === controller) {
@@ -366,7 +369,20 @@ export function createMultiProviderOrchestrator(
   }
 
   const tickFreshness = (): AggregatedTrackingSnapshot => {
-    currentSnapshot = buildSnapshot()
+    if (disposed || !isCityEpochCurrent(cityEpoch, getCurrentEpoch)) return currentSnapshot
+    const prev = currentSnapshot
+    const next = buildSnapshot()
+    const changed =
+      next.trackingState !== prev.trackingState ||
+      next.vehicles.length !== prev.vehicles.length ||
+      next.staleRemovedCount !== prev.staleRemovedCount ||
+      next.countsByState.LIVE !== prev.countsByState.LIVE ||
+      next.countsByState.STALE !== prev.countsByState.STALE ||
+      next.countsByState.ESTIMATED !== prev.countsByState.ESTIMATED ||
+      next.countsByState.SCHEDULED !== prev.countsByState.SCHEDULED ||
+      next.countsByState.UNAVAILABLE !== prev.countsByState.UNAVAILABLE
+    if (!changed) return prev
+    currentSnapshot = next
     onUpdate?.(currentSnapshot)
     return currentSnapshot
   }

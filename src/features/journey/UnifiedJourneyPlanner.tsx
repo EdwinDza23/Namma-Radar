@@ -673,13 +673,26 @@ export function UnifiedJourneyPlanner({
         disabled={!canPlan}
         onClick={onPlanJourney}
       >
-        {(searching || graphLoading) && <RefreshCw className="journey-spinner" size={15} />}
+        {(searching || graphLoading) && (
+          <RefreshCw className="journey-spinner" size={15} aria-hidden="true" />
+        )}
         {searching
           ? loadingStatusText || 'Finding journeys…'
           : graphLoading
             ? 'Loading network…'
             : 'Find journeys'}
       </button>
+
+      {/* Screen-reader announcement for search progress and results */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {searching
+          ? loadingStatusText || 'Finding journeys'
+          : searchResult?.status === 'ok'
+            ? `${filteredOptions.length} journey option${filteredOptions.length === 1 ? '' : 's'} found for ${city.name}.`
+            : searchResult && searchResult.status !== 'aborted'
+              ? searchResult.message
+              : ''}
+      </div>
 
       {/* City-specific static/data-quality banner */}
       {!city.features.hasLiveBusTracking && (
@@ -710,7 +723,7 @@ export function UnifiedJourneyPlanner({
 
       {/* Route comparison sort & filter controls */}
       {searchResult && searchResult.status === 'ok' && searchResult.options.length > 0 && (
-        <div className="ujp-results-section">
+        <div className="ujp-results-section" role="region" aria-label="Journey options">
           <div className="ujp-toolbar">
             <label className="ujp-select-wrap">
               <span>Sort</span>

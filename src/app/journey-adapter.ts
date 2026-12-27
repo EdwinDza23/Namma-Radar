@@ -56,6 +56,8 @@ export interface CityJourneyAdapterInput {
   serviceDateStr?: string
   /** Optional fare product code (defaults to `SMART_CARD` or `TOKEN`). */
   metroFareProductCode?: string
+  /** Skip building spatial walk edges for autocomplete-only search graphs. */
+  skipWalkEdges?: boolean
 }
 
 function fallbackProvider(city: City, mode: TransitMode): ProviderMetadata {
@@ -477,13 +479,22 @@ export function buildCityJourneyNetworkInput(
     )
   }
 
+  const shardKeys = Object.keys(input.busPatternShards ?? {})
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b)
+    .join(',')
+  const liveFreshCount = [...liveRoutes.values()].filter((r) => r.freshVehicleCount > 0).length
+  const liveBucket = liveFreshCount > 0 ? `live:${Math.floor(liveFreshCount / 25)}:${Math.floor(nowMs / 60_000)}` : 'nolive'
   const versionParts = [
     city.id,
     input.busRoutes?.builtAt ?? 'nobus',
-    `p${Object.keys(input.busPatternShards ?? {}).length}`,
+    shardKeys ? `p[${shardKeys}]` : 'p[]',
     input.metroNetwork?.builtAt ?? 'nometro',
     input.metroSchedules?.builtAt ?? 'nosched',
     hasRoadShapes ? 'shapes' : 'noshapes',
+    input.skipWalkEdges ? 'nowalk' : 'walk',
+    liveBucket,
   ]
 
   return {
@@ -501,5 +512,6 @@ export function buildCityJourneyNetworkInput(
     limitations,
     scheduleModes,
     hasRoadShapes,
+    skipWalkEdges: input.skipWalkEdges,
   }
 }

@@ -37,10 +37,11 @@ import {
   TrainFront,
   X,
 } from 'lucide-react'
-import { RidePanel, type RideCamera, type RideLightingMode, type WindowSide } from './RidePanel'
+import type { RideCamera, RideLightingMode, WindowSide } from './RidePanel'
 import { closestPattern, computeBusTripProgress, nextStopAlongRoute } from './routeProgress'
 import { useCityTracking } from './app/useCityTracking'
 import { ProviderHealthPopover } from './components/ProviderHealthPopover'
+import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { createEmptyTrackingStateCounts } from './core/models/index.ts'
 import type { Pattern, Route, Stop, Vehicle } from './types'
 import {
@@ -67,7 +68,6 @@ import {
 } from './core/transit/index.ts'
 import type { TransitMode } from './core/models/index.ts'
 import { buildCityJourneyNetworkInput } from './app/journey-adapter.ts'
-import { UnifiedJourneyPlanner } from './features/journey/UnifiedJourneyPlanner.tsx'
 import { useCity } from './app/CityProvider.tsx'
 import { CitySwitcher } from './app/CitySwitcher.tsx'
 import {
@@ -158,7 +158,6 @@ import { buildMetroNetworkTrackGeometries } from './features/metro/metro-fleet-m
 import { loadMetroScheduleProvider } from './features/metro/metro-schedule-provider'
 import { MetroFleetTrainCard } from './features/metro/components/metro-fleet-panel'
 import { MetroNetworkFilters } from './features/metro/components/metro-network-filters'
-import { MetroSidebar } from './features/metro/components/metro-sidebar'
 import { EventControls } from './events/shared/event-controls'
 import { getEventButtonSelector, useEventStudio } from './events/shared/use-event-studio'
 import { EventsAdminErrorBoundary } from './events/admin/components/EventsAdminErrorBoundary'
@@ -190,6 +189,19 @@ const EventGreeting = lazy(() => import('./events/shared/event-greeting'))
 
 // Loaded on first use, keeping the Events Studio admin dashboard out of the initial map bundle
 const EventsAdminDashboard = lazy(() => import('./events/admin/pages/EventsAdminDashboard'))
+
+// Loaded on first use to keep initial bundle lean for the default map & bus explorer view
+const RidePanel = lazy(() => import('./RidePanel').then((m) => ({ default: m.RidePanel })))
+const UnifiedJourneyPlanner = lazy(() =>
+  import('./features/journey/UnifiedJourneyPlanner.tsx').then((m) => ({
+    default: m.UnifiedJourneyPlanner,
+  })),
+)
+const MetroSidebar = lazy(() =>
+  import('./features/metro/components/metro-sidebar').then((m) => ({
+    default: m.MetroSidebar,
+  })),
+)
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -981,6 +993,8 @@ function App() {
 
     const controller = new AbortController()
     const epoch = modeEpochRef.current
+    const requestCityId = activeCityIdRef.current
+    const requestCityEpoch = cityEpochRef.current
     let timer: number | undefined
     let disposed = false
 
@@ -991,7 +1005,16 @@ function App() {
         const snap = await fleet.update(Date.now())
         if (
           disposed ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -1016,13 +1039,22 @@ function App() {
     setMetroFleetError('')
     loadMetroScheduleProvider(controller.signal, {
       city,
-      cityEpoch: cityEpochRef.current,
+      cityEpoch: requestCityEpoch,
       getCurrentEpoch: () => cityEpochRef.current,
     })
       .then((provider) => {
         if (
           disposed ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -1035,7 +1067,16 @@ function App() {
         if (err instanceof DOMException && err.name === 'AbortError') return
         if (
           disposed ||
-          !isModeResponseCurrent('metro', epoch, activeModeRef.current, modeEpochRef.current)
+          !isCityAndModeResponseCurrent(
+            requestCityId,
+            requestCityEpoch,
+            'metro',
+            epoch,
+            activeCityIdRef.current,
+            cityEpochRef.current,
+            activeModeRef.current,
+            modeEpochRef.current,
+          )
         ) {
           return
         }
@@ -1059,7 +1100,7 @@ function App() {
       controller.abort()
       if (timer !== undefined) window.clearInterval(timer)
     }
-  }, [metroFleetRetryCount, transportMode])
+  }, [city, cityEpoch, hasMetro, metroFleetRetryCount, transportMode])
 
   const metroFleetEvaluator = useCallback(
     (
@@ -2495,6 +2536,7 @@ function App() {
       metroSchedules: hasMetro ? metroSchedules : undefined,
       metroFareCatalog: hasMetro ? metroFareCatalog : undefined,
       metroGtfsFares: hasMetro ? metroGtfsFares : undefined,
+      skipWalkEdges: true,
     })
     const graph = journeyGraphCache.getOrBuild(input)
     ujpSearchGraphRef.current = graph
@@ -3026,8 +3068,12 @@ function App() {
       className={`app-shell${isAnyRiding ? ' is-riding' : ''}${eventStudio.activeClassName ? ` ${eventStudio.activeClassName}` : ''}`}
       style={eventStudio.activeThemeStyle}
     >
-      <Suspense fallback={<div className="map-canvas" />}>
-        <MapCanvas
+      <a href="#transit-sidebar" className="skip-link">
+        Skip to transit controls
+      </a>
+      <AppErrorBoundary variant="map">
+        <Suspense fallback={<div className="map-canvas" />}>
+          <MapCanvas
           city={city}
           mode={transportMode}
           routes={routes}
@@ -3118,8 +3164,13 @@ function App() {
           activeEvent={eventStudio.activeMapEvent}
         />
       </Suspense>
+      </AppErrorBoundary>
 
-      <aside className={`explorer ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+      <aside
+        id="transit-sidebar"
+        aria-label={`${city.name} transit explorer`}
+        className={`explorer ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+      >
         <header className="brand-row">
           <button
             className="brand"
@@ -3243,7 +3294,15 @@ function App() {
 
         {ujpOpen ? (
           <div className="sidebar-scroll ujp-sidebar-wrap">
-            <UnifiedJourneyPlanner
+            <AppErrorBoundary variant="panel" title="Journey planner unavailable">
+              <Suspense
+                fallback={
+                  <div className="journey-loading-state" role="status" aria-live="polite">
+                    Loading journey planner…
+                  </div>
+                }
+              >
+                <UnifiedJourneyPlanner
               city={city}
               graph={ujpSearchGraph}
               graphLoading={ujpMetroLoading || !busRoutes || !busStops}
@@ -3341,9 +3400,19 @@ function App() {
                 }
               }}
             />
+              </Suspense>
+            </AppErrorBoundary>
           </div>
         ) : transportMode === 'metro' ? (
-          <MetroSidebar
+          <AppErrorBoundary variant="panel" title="Metro panel unavailable">
+            <Suspense
+              fallback={
+                <div className="journey-loading-state" role="status" aria-live="polite">
+                  Loading Metro explorer…
+                </div>
+              }
+            >
+              <MetroSidebar
             locationError={locationError}
             onDismissLocationError={() => setLocationError('')}
             network={metroNetwork}
@@ -3428,6 +3497,8 @@ function App() {
               if (first) handleSelectMetroTrain(first.id)
             }}
           />
+            </Suspense>
+          </AppErrorBoundary>
         ) : (
           <>
             <div ref={bmtcSearchWrapRef} className="search-wrap">
@@ -4499,7 +4570,9 @@ function App() {
       </aside>
 
       {rideVehicleId && (
-        <RidePanel
+        <AppErrorBoundary variant="panel" title="3D ride controls unavailable">
+          <Suspense fallback={null}>
+            <RidePanel
           vehicle={rideVehicle}
           speedMps={drawnRideBus?.speedMps}
           routeNumber={rideRoute?.number}
@@ -4537,13 +4610,17 @@ function App() {
           onShow={() => setRideControlsVisible(true)}
           onExit={exitRide}
         />
+          </Suspense>
+        </AppErrorBoundary>
       )}
 
       {transportMode === 'metro' &&
         metroRideActive &&
         metroSelectedJourney &&
         metroTrackingSnapshot && (
-          <RidePanel
+          <AppErrorBoundary variant="panel" title="3D ride controls unavailable">
+            <Suspense fallback={null}>
+              <RidePanel
             mode="metro"
             metro={{
               tracking: metroTrackingSnapshot,
@@ -4577,6 +4654,8 @@ function App() {
             onShow={() => setMetroRideControlsVisible(true)}
             onExit={exitMetroRide3D}
           />
+            </Suspense>
+          </AppErrorBoundary>
         )}
 
       {transportMode === 'metro' &&
@@ -4584,7 +4663,9 @@ function App() {
         metroFleetRideActive &&
         selectedMetroTrain &&
         fleetRideTracking && (
-          <RidePanel
+          <AppErrorBoundary variant="panel" title="3D ride controls unavailable">
+            <Suspense fallback={null}>
+              <RidePanel
             mode="metro"
             metro={{
               tracking: fleetRideTracking,
@@ -4623,6 +4704,8 @@ function App() {
             onShow={() => setMetroRideControlsVisible(true)}
             onExit={exitMetroFleetRide3D}
           />
+            </Suspense>
+          </AppErrorBoundary>
         )}
 
       {transportMode === 'metro' &&
@@ -4899,7 +4982,9 @@ function App() {
             {historyRange.start !== undefined && historyRange.end !== undefined
               ? `Captured in this session: ${formatIstTime(historyRange.start)}–${formatIstTime(historyRange.end)} IST (max 6 hours). `
               : 'No live positions captured in this session yet. '}
-            The public BMTC feed does not include archived timetable playback.
+            {canTrackLiveBus
+              ? `The public ${city.name} feed does not include archived timetable playback.`
+              : `Archived playback is unavailable because ${city.name} does not have an authorized live feed.`}
           </p>
           <Button
             className="back-to-now"

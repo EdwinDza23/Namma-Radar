@@ -132,6 +132,17 @@ export function ProviderHealthPopover({
                   <div className="provider-health-item-head">
                     <StatusIcon size={13} aria-hidden="true" />
                     <strong>{provider?.name ?? health.providerId}</strong>
+                    {provider && (
+                      <span
+                        className={`provider-provenance-tag${provider.isOfficial ? ' is-official' : ''}`}
+                      >
+                        {provider.isOfficial
+                          ? 'Official'
+                          : provider.isLiveSource
+                            ? 'Community'
+                            : 'Static'}
+                      </span>
+                    )}
                     <span className="provider-connectivity-tag">{connectivity}</span>
                   </div>
                   <div className="provider-health-metrics">
@@ -164,8 +175,21 @@ export function ProviderHealthPopover({
                           : '—'}
                     </span>
                   </div>
+                  {health.backoffUntilMs && health.backoffUntilMs > clockMs && (
+                    <p className="provider-backoff-note" role="status">
+                      Retry backoff active ({Math.ceil((health.backoffUntilMs - clockMs) / 1000)}s)
+                    </p>
+                  )}
+                  {provider && (provider.license || provider.lastVerifiedAt) && (
+                    <p className="provider-health-attribution">
+                      {provider.license ? provider.license : provider.attribution}
+                      {provider.lastVerifiedAt ? ` · Verified ${provider.lastVerifiedAt}` : ''}
+                    </p>
+                  )}
                   {health.errorMessage && (
-                    <p className="provider-health-error">{health.errorMessage}</p>
+                    <p className="provider-health-error" role="alert">
+                      {health.errorMessage}
+                    </p>
                   )}
                 </div>
               )

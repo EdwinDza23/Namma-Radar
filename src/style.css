@@ -75,8 +75,44 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 a:focus-visible {
-  outline: 3px solid #84b9a6;
+  outline: 3px solid #0f766e;
   outline-offset: 2px;
+}
+.dark button:focus-visible,
+.dark input:focus-visible,
+.dark select:focus-visible,
+.dark a:focus-visible {
+  outline-color: #5eead4;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #0f766e;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.skip-link:focus-visible {
+  top: 12px;
 }
 
 .app-shell {
@@ -8980,4 +9016,96 @@ a:focus-visible {
 }
 .ujp-limitations-box li + li {
   margin-top: 3px;
+}
+
+/* Phase 8: Error boundary fallbacks, WCAG 2.2 AA touch targets & provider provenance tags */
+.app-error-boundary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--foreground, #1e2d27);
+  background: var(--background, #f4f7f5);
+}
+.app-error-boundary.is-app,
+.app-error-boundary.is-map {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.app-error-boundary.is-panel {
+  border-radius: 12px;
+  border: 1px solid var(--border, #d8e2dc);
+  margin: 8px 0;
+}
+.app-error-boundary-card {
+  max-width: 360px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.app-error-boundary-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.app-error-boundary-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-foreground, #4a5a54);
+  line-height: 1.45;
+}
+.app-error-boundary-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.provider-provenance-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(100, 116, 139, 0.14);
+  color: #334155;
+}
+.provider-provenance-tag.is-official {
+  background: rgba(15, 118, 110, 0.14);
+  color: #0f766e;
+}
+.dark .provider-provenance-tag {
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+.dark .provider-provenance-tag.is-official {
+  background: rgba(94, 234, 212, 0.18);
+  color: #5eead4;
+}
+.provider-backoff-note,
+.provider-health-attribution {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  color: var(--muted-foreground, #4a5a54);
+  line-height: 1.35;
+}
+.provider-backoff-note {
+  color: #9a3412;
+  font-weight: 600;
+}
+.dark .provider-backoff-note {
+  color: #fdba74;
+}
+
+/* Minimum 24x24px interactive target size (WCAG 2.2 SC 2.5.8) */
+.map-layers-close,
+.metro-field-clear,
+.location-feedback-close {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
