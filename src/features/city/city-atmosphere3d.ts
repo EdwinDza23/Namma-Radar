@@ -1,6 +1,15 @@
 import * as THREE from 'three'
 import type { MercatorCoordinate } from 'maplibre-gl'
+import {
+  getAtmosphericFogConfig,
+  createVolumetricFogUniforms,
+  syncVolumetricFogUniforms,
+  type VolumetricFogUniforms,
+} from '../../core/rendering/atmospheric-fog.ts'
+import { createHdriEnvironmentManager } from '../../core/rendering/hdri-environment.ts'
+import type { RenderQualityProfile } from '../../core/rendering/render-quality.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 
 type Sky = {
   zenith: number
@@ -20,36 +29,36 @@ type Sky = {
 
 export const RIDE_SKIES: Record<RideLightingMode, Sky> = {
   day: {
-    zenith: 0x5f93cf,
-    horizon: 0xdbe6ec,
-    ground: 0x5c6468,
+    zenith: 0x4f89cc,
+    horizon: 0xdce8f2,
+    ground: 0x586066,
     glow: 0xfff3dc,
-    strength: 0.55,
-    haze: 0xd3dde2,
-    hazeAtOneKm: 0.34,
-    shadow: 0.38,
+    strength: 0.88,
+    haze: 0xd0dde8,
+    hazeAtOneKm: 0.32,
+    shadow: 0.36,
     photo: 0xffffff,
   },
   sunset: {
-    zenith: 0x54628f,
-    horizon: 0xf0ad7c,
-    ground: 0x5f5148,
-    glow: 0xffc48c,
-    strength: 0.5,
-    haze: 0xd8b198,
-    hazeAtOneKm: 0.42,
-    shadow: 0.34,
+    zenith: 0x3b4e82,
+    horizon: 0xf5ab73,
+    ground: 0x5a4c44,
+    glow: 0xffc17d,
+    strength: 0.82,
+    haze: 0xd6ae96,
+    hazeAtOneKm: 0.4,
+    shadow: 0.32,
     photo: 0xe6ccb8,
   },
   night: {
-    zenith: 0x0d1626,
-    horizon: 0x2b3850,
-    ground: 0x14161b,
-    glow: 0x2b3850,
-    strength: 0.45,
-    haze: 0x18243b,
-    hazeAtOneKm: 0.4,
-    shadow: 0.25,
+    zenith: 0x0a1324,
+    horizon: 0x2c3d59,
+    ground: 0x11151b,
+    glow: 0x3a5a85,
+    strength: 0.68,
+    haze: 0x162238,
+    hazeAtOneKm: 0.38,
+    shadow: 0.24,
     photo: 0x3c4660,
   },
 }
@@ -68,81 +77,104 @@ export const RIDE_LIGHTS: Record<
   }
 > = {
   day: {
-    hemiSky: 0xf1f7ff,
-    hemiGround: 0x576659,
-    hemiIntensity: 1.15,
-    sunColor: 0xfff4e2,
-    sunIntensity: 2.5,
+    hemiSky: 0xebf4ff,
+    hemiGround: 0x5c665a,
+    hemiIntensity: 1.05,
+    sunColor: 0xfff3de,
+    sunIntensity: 2.75,
     // Where the sun stood when the satellite photo was taken, so shadows fall the same way
     sunPos: [38, -55, 74],
-    fillIntensity: 0.62,
+    fillIntensity: 0.56,
   },
   sunset: {
-    hemiSky: 0xe9e2e6,
-    hemiGround: 0x4c4054,
-    hemiIntensity: 0.8,
-    sunColor: 0xffd3ab,
-    sunIntensity: 2.2,
+    hemiSky: 0xeddcd9,
+    hemiGround: 0x4b3f52,
+    hemiIntensity: 0.78,
+    sunColor: 0xffcca0,
+    sunIntensity: 2.45,
     sunPos: [-65, -18, 26],
-    fillIntensity: 0.5,
+    fillIntensity: 0.46,
   },
   night: {
-    hemiSky: 0x6e8cb8,
-    hemiGround: 0x1a2430,
-    hemiIntensity: 0.75,
-    sunColor: 0xa4c3ff,
-    sunIntensity: 1.2,
+    hemiSky: 0x6b8cb8,
+    hemiGround: 0x16202d,
+    hemiIntensity: 0.72,
+    sunColor: 0x9ec0ff,
+    sunIntensity: 1.25,
     sunPos: [-25, -35, 55],
-    fillIntensity: 0.35,
+    fillIntensity: 0.34,
   },
 }
 
 /** How the satellite photo is lit: whatever lies in the photo's plane shares it. */
-export type GroundLight = { tone: { value: THREE.Color }; shade: { value: number } }
+export type GroundLight = {
+  tone: { value: THREE.Color }
+  shade: { value: number }
+  wetness: { value: number }
+}
 
-export function createGroundLight(): GroundLight & { setMode: (mode: RideLightingMode) => void } {
+export function createGroundLight(): GroundLight & {
+  setMode: (mode: RideLightingMode, weather?: WeatherCondition) => void
+} {
   const tone = { value: new THREE.Color() }
   const shade = { value: 1 }
+  const wetness = { value: 0 }
   return {
     tone,
     shade,
-    setMode(mode) {
+    wetness,
+    setMode(mode, weather = 'clear') {
       const { photo, shadow } = RIDE_SKIES[mode]
       tone.value.setHex(photo)
-      // The ground plane shades the photo in display colours
-      shade.value = (1 - shadow) ** 2.2
+      const wet = weather === 'rain' ? 1 : weather === 'fog' ? 0.25 : 0
+      wetness.value = wet
+      // Slightly soften baked shadow darkening under diffuse rain/cloudy skies
+      const shadowScale =
+        weather === 'rain' ? 0.62 : weather === 'cloudy' ? 0.78 : weather === 'fog' ? 0.7 : 1
+      shade.value = (1 - shadow * shadowScale) ** 2.2
     },
   }
 }
 
-const SHADOW_REACH_M = 170
-
 export type RideAtmosphere = {
-  setMode: (mode: RideLightingMode, renderer: THREE.WebGLRenderer) => void
-  /** Keeps the shadow map on the train without letting shadow edges crawl. */
+  fogUniforms: VolumetricFogUniforms
+  sunDirection: THREE.Vector3
+  groundMesh: THREE.Mesh
+  setMode: (
+    mode: RideLightingMode,
+    renderer: THREE.WebGLRenderer,
+    weather?: WeatherCondition,
+  ) => void
+  /** Keeps the shadow map on the train/bus without letting shadow edges crawl. */
   follow: (frameOrigin: MercatorCoordinate, frameMetres: number, baseZ: number) => void
   /** 1 above ground, 0 inside the tunnels. */
   setDaylight: (share: number) => void
   setGroundVisible: (visible: boolean) => void
+  /** Applies updated quality profile to shadows and volumetric fog. */
+  applyQuality: (profile: RenderQualityProfile, renderer: THREE.WebGLRenderer) => void
   /** Stops casting shadows without recompiling every material, for devices that cannot keep up. */
   dropShadows: (renderer: THREE.WebGLRenderer) => void
   dispose: () => void
 }
 
 /**
- * Sky reflections, haze and sun shadows for a scene drawn over MapLibre's flat ground. MapLibre draws
- * the satellite photo itself, so a clear plane on top of it carries the shadows and the haze.
+ * HDRI sky reflections, volumetric aerial haze, and soft PCF shadows for a scene drawn over
+ * MapLibre's flat ground. MapLibre draws the satellite photo itself, so a clear plane on top of
+ * it carries the shadows and the haze.
  */
 export function createRideAtmosphere(params: {
   scene: THREE.Scene
   sun: THREE.DirectionalLight
   compact: boolean
+  quality?: RenderQualityProfile
+  fogUniforms?: VolumetricFogUniforms
   /** Repeating noise that gives the blurred photo some grain close to the camera. */
   noise?: THREE.Texture
 }): RideAtmosphere {
-  const { scene, sun, compact, noise } = params
+  const { scene, sun, compact, quality, noise } = params
   const fog = new THREE.FogExp2(RIDE_SKIES.day.haze, 0)
   scene.fog = fog
+  const fogUniforms = params.fogUniforms ?? createVolumetricFogUniforms()
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(30_000, 30_000),
@@ -158,7 +190,6 @@ export function createRideAtmosphere(params: {
         '#include <begin_vertex>\nvGrain = position.xy;',
       )}`
     }
-    // The haze has to show on lit ground too, where the shadow material alone is fully clear
     const declared = noise
       ? 'uniform sampler2D grainMap; uniform vec2 grainDrift; varying vec2 vGrain;\n'
       : ''
@@ -184,82 +215,71 @@ export function createRideAtmosphere(params: {
   ground.frustumCulled = false
   scene.add(ground)
 
-  sun.castShadow = !compact
-  const { camera, mapSize } = sun.shadow
-  mapSize.set(1536, 1536)
-  camera.left = camera.bottom = -SHADOW_REACH_M
-  camera.right = camera.top = SHADOW_REACH_M
-  camera.near = 1
-  camera.far = 900
-  camera.updateProjectionMatrix()
-  sun.shadow.normalBias = 0.35
-  sun.shadow.bias = -0.0004
+  let shadowReach = quality?.shadowReachMeters ?? 170
+  let shadows = quality ? quality.shadowEnabled : !compact
+  let volumetricEnabled = quality?.volumetricFogEnabled ?? !compact
+
+  const configureShadowCamera = (reach: number, mapSize: number, radius: number) => {
+    shadowReach = reach
+    const { camera } = sun.shadow
+    if (mapSize > 0) sun.shadow.mapSize.set(mapSize, mapSize)
+    sun.shadow.radius = radius
+    camera.left = camera.bottom = -reach
+    camera.right = camera.top = reach
+    camera.near = 1
+    camera.far = 920
+    camera.updateProjectionMatrix()
+    sun.shadow.normalBias = 0.28
+    sun.shadow.bias = -0.00035
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose()
+      sun.shadow.map = null
+    }
+  }
+
+  sun.castShadow = shadows
+  configureShadowCamera(
+    shadowReach,
+    quality && quality.shadowMapSize > 0 ? quality.shadowMapSize : 1536,
+    quality?.shadowRadius ?? 2.6,
+  )
   scene.add(sun.target)
 
   const sunDirection = new THREE.Vector3(0, 0, 1)
   const right = new THREE.Vector3()
   const up = new THREE.Vector3()
   const offset = new THREE.Vector3()
-  const environments = new Map<RideLightingMode, THREE.WebGLRenderTarget>()
+  const hdri = createHdriEnvironmentManager()
   let anchor: { x: number; y: number; metres: number } | undefined
   let strength = 1
-  let shadows = true
-
-  const environmentFor = (mode: RideLightingMode, renderer: THREE.WebGLRenderer) => {
-    const existing = environments.get(mode)
-    if (existing) return existing
-    const sky = RIDE_SKIES[mode]
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(50, 32, 24),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        uniforms: {
-          zenith: { value: new THREE.Color(sky.zenith) },
-          horizon: { value: new THREE.Color(sky.horizon) },
-          ground: { value: new THREE.Color(sky.ground) },
-          glow: { value: new THREE.Color(sky.glow) },
-          sun: { value: sunDirection.clone() },
-        },
-        vertexShader:
-          'varying vec3 vAt; void main() { vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `
-          varying vec3 vAt;
-          uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 glow; uniform vec3 sun;
-          void main() {
-            vec3 at = normalize(vAt);
-            vec3 color = mix(horizon, zenith, pow(max(at.z, 0.0), 0.55));
-            color = mix(color, ground, smoothstep(0.02, -0.12, at.z));
-            float near = max(dot(at, sun), 0.0);
-            color += glow * (0.35 * pow(near, 8.0) + 1.5 * pow(near, 180.0));
-            gl_FragColor = vec4(color, 1.0);
-          }`,
-      }),
-    )
-    const skyScene = new THREE.Scene()
-    skyScene.add(dome)
-    const generator = new THREE.PMREMGenerator(renderer)
-    const target = generator.fromScene(skyScene, 0, 0.1, 100)
-    generator.dispose()
-    dome.geometry.dispose()
-    dome.material.dispose()
-    environments.set(mode, target)
-    return target
-  }
+  let lastMode: RideLightingMode = 'day'
+  let lastWeather: WeatherCondition = 'clear'
 
   return {
-    setMode(mode, renderer) {
+    fogUniforms,
+    sunDirection,
+    groundMesh: ground,
+    setMode(mode, renderer, weather = 'clear') {
+      lastMode = mode
+      lastWeather = weather
       const sky = RIDE_SKIES[mode]
+      const fogConfig = getAtmosphericFogConfig(mode, weather)
       sunDirection.copy(sun.position).normalize()
-      // The same axes the shadow camera looks along
       right.set(0, 1, 0).cross(sunDirection).normalize()
       up.crossVectors(sunDirection, right)
-      scene.environment = environmentFor(mode, renderer).texture
-      strength = sky.strength
+
+      const env = hdri.getEnvironment(renderer, mode, weather, sunDirection)
+      scene.environment = env.texture
+      strength = env.intensity
       scene.environmentIntensity = strength
-      fog.color.setHex(sky.haze)
-      fog.density = Math.sqrt(-Math.log(1 - sky.hazeAtOneKm)) / 1000
-      ground.material.opacity = sky.shadow
+
+      fog.color.setHex(fogConfig.color)
+      fog.density = Math.sqrt(-Math.log(1 - fogConfig.hazeAtOneKm)) / 1000
+      syncVolumetricFogUniforms(fogUniforms, fogConfig, sunDirection, volumetricEnabled)
+
+      const shadowWeatherScale =
+        weather === 'rain' ? 0.55 : weather === 'cloudy' ? 0.72 : weather === 'fog' ? 0.65 : 1
+      ground.material.opacity = sky.shadow * shadowWeatherScale
     },
     follow(frameOrigin, frameMetres, baseZ) {
       anchor ??= { x: frameOrigin.x, y: frameOrigin.y, metres: frameMetres }
@@ -270,7 +290,8 @@ export function createRideAtmosphere(params: {
       )
       // The ground moves along with the ride, its grain must not
       drift.value.set(offset.x % 10_000, offset.y % 10_000)
-      const texel = (2 * SHADOW_REACH_M) / sun.shadow.mapSize.x
+      const mapW = Math.max(1, sun.shadow.mapSize.x)
+      const texel = (2 * shadowReach) / mapW
       const snapRight = offset.dot(right) % texel
       const snapUp = offset.dot(up) % texel
       sun.target.position
@@ -286,14 +307,30 @@ export function createRideAtmosphere(params: {
     setGroundVisible(visible) {
       ground.visible = visible
     },
+    applyQuality(profile, renderer) {
+      volumetricEnabled = profile.volumetricFogEnabled
+      shadows = profile.shadowEnabled
+      sun.castShadow = shadows
+      sun.shadow.intensity = shadows ? 1 : 0
+      renderer.shadowMap.enabled = shadows
+      renderer.shadowMap.autoUpdate = shadows
+      if (shadows && profile.shadowMapSize > 0) {
+        configureShadowCamera(
+          profile.shadowReachMeters,
+          profile.shadowMapSize,
+          profile.shadowRadius,
+        )
+      }
+      const fogConfig = getAtmosphericFogConfig(lastMode, lastWeather)
+      syncVolumetricFogUniforms(fogUniforms, fogConfig, sunDirection, volumetricEnabled)
+    },
     dropShadows(renderer) {
       shadows = false
       sun.shadow.intensity = 0
       renderer.shadowMap.autoUpdate = false
     },
     dispose() {
-      for (const target of environments.values()) target.dispose()
-      environments.clear()
+      hdri.dispose()
       scene.environment = null
       ground.geometry.dispose()
       ground.material.dispose()

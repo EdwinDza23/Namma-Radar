@@ -33,6 +33,11 @@ import {
 import type { TransportMode } from './core/transport-mode'
 import { decodePolyline } from './core/polyline'
 import {
+  fetchBengaluruWeather,
+  getWeatherAtmosphere,
+  type WeatherCondition,
+} from './core/weather'
+import {
   CITY_ATTRIBUTION,
   SATELLITE_ATTRIBUTION,
   SATELLITE_MAX_ZOOM,
@@ -1087,6 +1092,43 @@ export function MapCanvas({
   const activeRideLighting: RideLightingMode =
     (mode === 'metro' ? metro?.ride?.lighting : ride?.lighting) ??
     (mapTheme === 'dark' ? 'night' : 'day')
+  const [weatherCondition, setWeatherCondition] = useState<WeatherCondition>('clear')
+  const weatherRef = useRef<WeatherCondition>('clear')
+  const lastWeatherFetchRef = useRef(0)
+
+  useEffect(() => {
+    weatherRef.current = weatherCondition
+  }, [weatherCondition])
+
+  // Non-blocking Bengaluru weather sync driving HDRI sky, fog density, wet roads & particles
+  useEffect(() => {
+    if (!isRiding) return
+    const forced =
+      typeof window !== 'undefined'
+        ? (window as { __nammaRadarWeather?: WeatherCondition }).__nammaRadarWeather
+        : undefined
+    if (
+      forced === 'clear' ||
+      forced === 'cloudy' ||
+      forced === 'rain' ||
+      forced === 'fog'
+    ) {
+      weatherRef.current = forced
+      setWeatherCondition(forced)
+      return
+    }
+    const now = Date.now()
+    if (now - lastWeatherFetchRef.current < 10 * 60 * 1000) return
+    lastWeatherFetchRef.current = now
+    const controller = new AbortController()
+    void fetchBengaluruWeather(controller.signal).then((result) => {
+      if (!result || controller.signal.aborted) return
+      weatherRef.current = result.condition
+      setWeatherCondition(result.condition)
+      mapRef.current?.triggerRepaint()
+    })
+    return () => controller.abort()
+  }, [isRiding])
 
   useEffect(() => {
     const map = mapRef.current
@@ -1279,23 +1321,39 @@ export function MapCanvas({
       },
     }
 
+    const wx = getWeatherAtmosphere(activeRideLighting, weatherCondition)
+    const skyBase = skyByMode[activeRideLighting]
+    const skyAdjusted = wx.skyOverride
+      ? {
+          ...skyBase,
+          'sky-color': wx.skyOverride.sky,
+          'horizon-color': wx.skyOverride.horizon,
+          'fog-color': wx.skyOverride.fog,
+        }
+      : skyBase
+
     try {
-      map.setSky(skyByMode[activeRideLighting])
+      map.setSky(skyAdjusted)
     } catch {
       // Sky rendering unsupported in fallback style
     }
 
     if (map.getLayer('ride-atmosphere-veil')) {
       const veilColor =
-        activeRideLighting === 'night'
+        wx.veilColor ??
+        (activeRideLighting === 'night'
           ? '#07111e'
           : activeRideLighting === 'sunset'
             ? '#3d1f18'
-            : '#eef4fa'
-      const veilOpacity =
+            : '#eef4fa')
+      const baseVeilOpacity =
         activeRideLighting === 'night' ? 0.05 : activeRideLighting === 'sunset' ? 0.06 : 0
       map.setPaintProperty('ride-atmosphere-veil', 'background-color', veilColor)
-      map.setPaintProperty('ride-atmosphere-veil', 'background-opacity', veilOpacity)
+      map.setPaintProperty(
+        'ride-atmosphere-veil',
+        'background-opacity',
+        Math.min(0.28, baseVeilOpacity + wx.veilOpacityAdd),
+      )
     }
 
     if (map.getLayer('ride-imagery')) {
@@ -1402,7 +1460,7 @@ export function MapCanvas({
         }
       }
     }
-  }, [activeRideCamera, activeRideLighting, isRiding, mapTheme, mode, ready])
+  }, [activeRideCamera, activeRideLighting, isRiding, mapTheme, mode, ready, weatherCondition])
 
   useEffect(() => {
     const map = mapRef.current
@@ -1512,6 +1570,7 @@ export function MapCanvas({
                   ...(tracked && describeBusRef.current(tracked.vehicle)),
                   camera: currentRide.camera,
                   lighting: currentRide.lighting,
+                  weather: weatherRef.current,
                   christmasMode: christmasModeRef.current,
                   activeEventId: activeEventIdRef.current,
                   road: road ?? (trip === 'loading' ? 'loading' : undefined),
@@ -1682,6 +1741,7 @@ export function MapCanvas({
                     activeLineId: selected.record.lineId,
                     activeLegIndex: 0,
                     lighting: currentRide.lighting,
+                    weather: weatherRef.current,
                     destinationLabel: destLabel,
                     focusOrigin: { lat: selected.lat, lon: selected.lon },
                     christmasMode: christmasModeRef.current,
@@ -1739,6 +1799,7 @@ export function MapCanvas({
                   activeLineId: live.state.activeLineId,
                   activeLegIndex: live.state.activeLegIndex,
                   lighting: currentRide.lighting,
+                  weather: weatherRef.current,
                   destinationLabel: legDestName ?? 'NAMMA METRO',
                   christmasMode: christmasModeRef.current,
                   activeEventId: activeEventIdRef.current,

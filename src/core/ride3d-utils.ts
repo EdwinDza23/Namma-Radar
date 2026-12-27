@@ -18,6 +18,9 @@ export function createMapLibreThreeRenderer(
     const renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl })
     renderer.autoClear = false
     renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.04
+    renderer.shadowMap.type = THREE.PCFShadowMap
     return renderer
   } finally {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip)

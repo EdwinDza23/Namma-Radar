@@ -1,6 +1,9 @@
 import * as THREE from 'three'
+import type { VolumetricFogUniforms } from '../../core/rendering/atmospheric-fog.ts'
+import type { ColorGradingUniforms } from '../../core/rendering/render-quality.ts'
 import type { ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 import { createVehicleMaterial } from './vehicles/vehicle-material.ts'
 import {
   buildVehicleGeometry,
@@ -28,7 +31,7 @@ export type FleetVehicle = {
 
 export type VehicleFleet = {
   group: THREE.Group
-  setLighting: (mode: RideLightingMode) => void
+  setLighting: (mode: RideLightingMode, weather?: WeatherCondition) => void
   /** Starts a new frame, seen from `eye` in the group's own coordinates. */
   begin: (eye: { x: number; y: number; z: number }) => void
   add: (vehicle: FleetVehicle) => void
@@ -73,14 +76,16 @@ export function createVehicleFleet(params: {
   tracker: ThreeResourceTracker
   capacity: number
   compact: boolean
+  fogUniforms?: VolumetricFogUniforms
+  colorGrading?: ColorGradingUniforms
 }): VehicleFleet {
-  const { tracker, capacity, compact } = params
+  const { tracker, capacity, compact, fogUniforms, colorGrading } = params
   const { trackGeo, trackMat, trackTex } = tracker
   const group = new THREE.Group()
   const atlas = paintVehicleAtlas()
   trackTex(atlas.color)
   trackTex(atlas.surface)
-  const look = createVehicleMaterial(atlas)
+  const look = createVehicleMaterial(atlas, { fogUniforms, colorGrading })
   trackMat(look.material)
 
   // Two-wheelers are most of the traffic; no other kind ever fills half of it

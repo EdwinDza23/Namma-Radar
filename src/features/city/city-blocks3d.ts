@@ -1,7 +1,17 @@
 import * as THREE from 'three'
 import { MercatorCoordinate } from 'maplibre-gl'
+import {
+  injectVolumetricFog,
+  type VolumetricFogUniforms,
+} from '../../core/rendering/atmospheric-fog.ts'
+import {
+  injectColorGrading,
+  type ColorGradingUniforms,
+  type RenderQualityProfile,
+} from '../../core/rendering/render-quality.ts'
 import type { SightlineClip, ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 import { RIDE_SKIES, type GroundLight } from './city-atmosphere3d.ts'
 import {
   CITY_TILE_UNITS,
@@ -224,8 +234,15 @@ export function buildCityBlock(
   return { walls, roofs, trees: new Float32Array(trees) }
 }
 
-/** Painted plaster, brick, glazing and shopfronts with relief, reflections and lit windows. */
-function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataArrayTexture) {
+/** Painted plaster, brick, glazing and shopfronts with PBR sheen, Fresnel reflections, AO and lit windows. */
+function createWallMaterial(
+  facades: THREE.DataArrayTexture,
+  relief: THREE.DataArrayTexture,
+  options?: {
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
+) {
   // A texture, because Direct3D rebuilds a constant array of this size for every single pixel
   const modules = new THREE.DataTexture(
     new Uint8Array(STYLES.flatMap((s) => [...s.upper, ...s.ground])),
@@ -240,11 +257,17 @@ function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataA
     facadeColor: { value: facades },
     facadeRelief: { value: relief },
     nightWindows: { value: 0 },
+    wetness: { value: 0 },
     skyZenith: { value: new THREE.Color() },
     skyHorizon: { value: new THREE.Color() },
     skyGround: { value: new THREE.Color() },
   }
-  const material = new THREE.MeshLambertMaterial({ shadowSide: THREE.DoubleSide })
+  const material = new THREE.MeshStandardMaterial({
+    shadowSide: THREE.DoubleSide,
+    roughness: 0.85,
+    metalness: 0.08,
+    envMapIntensity: 0.9,
+  })
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = `
@@ -272,6 +295,7 @@ function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataA
       uniform sampler2DArray facadeRelief;
       uniform sampler2D facadeModules;
       uniform float nightWindows;
+      uniform float wetness;
       uniform vec3 skyZenith;
       uniform vec3 skyHorizon;
       uniform vec3 skyGround;
@@ -309,24 +333,37 @@ function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataA
           // Blinds and lights differ from floor to floor
           if (office) baked.rgb *= 0.8 + 0.55 * cityHash(vec2(cell.y, seed * 29.0));
           diffuseColor.rgb = baked.rgb * mix(vec3(1.0), vPaint * (0.92 + 0.12 * cityHash(vec2(seed * 13.0, 4.0))), painted);
-          // Splashed mud and grime near the street
-          diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 1.6, vHeight));
+          // Splashed mud and grime near the street; subtle rain darkening on concrete/plaster
+          diffuseColor.rgb *= mix(0.76, 1.0, smoothstep(0.0, 1.8, vHeight));
+          diffuseColor.rgb *= mix(1.0, 0.82, wetness * (1.0 - glass));
+          // Subtle material variation per building so blocks never look uniform
+          float panelMetal = office ? (1.0 - glass) * 0.42 : 0.04;
           `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `float roughnessFactor = mix(mix(0.88, 0.42, wetness), 0.06, glass);`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `float metalnessFactor = clamp(panelMetal + glass * 0.25, 0.0, 0.85);`,
         )
         .replace(
           '#include <normal_fragment_maps>',
           `
           // Every pane hangs a little differently, which breaks up mirror-flat towers
-          vec2 relief = glass * (vec2(cityHash(cell + 7.0), cityHash(cell + 19.0)) - 0.5) * 0.02;
-          if (vViewPosition.z < 170.0) relief += textureGrad(facadeRelief, at, dx, dy).xy * 2.0 - 1.0;
+          vec2 relief = glass * (vec2(cityHash(cell + 7.0), cityHash(cell + 19.0)) - 0.5) * 0.025;
+          if (vViewPosition.z < 190.0) relief += textureGrad(facadeRelief, at, dx, dy).xy * 2.0 - 1.0;
           normal = normalize(normal + vAlong * relief.x + vUp * relief.y);
           `,
         )
         .replace(
           '#include <aomap_fragment>',
           `
-          // Less sky reaches the foot of a wall in a dense street
-          reflectedLight.indirectDiffuse *= mix(0.75, 1.25, smoothstep(0.0, 9.0, vHeight));
+          // Less sky reaches the foot of a wall in a dense street; darker under parapet lip
+          float heightAo = mix(0.72, 1.18, smoothstep(0.0, 9.0, vHeight));
+          reflectedLight.indirectDiffuse *= heightAo;
+          reflectedLight.indirectSpecular *= mix(0.65, 1.0, heightAo);
           `,
         )
         .replace(
@@ -334,7 +371,7 @@ function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataA
           `
           float home = cityHash(cell + seed * 53.0);
           vec3 lamp = mix(vec3(1.0, 0.62, 0.28), vec3(0.86, 0.93, 1.0), step(0.62, fract(home * 7.0)));
-          totalEmissiveRadiance += lamp * glass * step(office ? 0.76 : 0.6, home) * (0.35 + 0.65 * fract(home * 13.0)) * nightWindows;
+          totalEmissiveRadiance += lamp * glass * step(office ? 0.74 : 0.58, home) * (0.35 + 0.65 * fract(home * 13.0)) * nightWindows;
           `,
         )
         .replace(
@@ -347,28 +384,42 @@ function createWallMaterial(facades: THREE.DataArrayTexture, relief: THREE.DataA
             vec3 sky = mix(skyHorizon, skyZenith, sqrt(max(rise, 0.0)));
             // Seen from above, glass mirrors the sunlit street and the houses opposite
             sky = mix(sky, mix(skyGround, skyHorizon, 0.35), smoothstep(0.03, -0.15, rise));
+            // Subtle horizontal curtain-wall cloud/horizon band modulation
+            float cityLine = smoothstep(-0.08, 0.06, rise) * (1.0 - smoothstep(0.18, 0.42, rise));
+            sky = mix(sky, skyHorizon * 1.12, cityLine * 0.22);
             #if NUM_DIR_LIGHTS > 0
-              sky += directionalLights[0].color * pow(max(dot(bounce, directionalLights[0].direction), 0.0), 220.0);
+              sky += directionalLights[0].color * pow(max(dot(bounce, directionalLights[0].direction), 0.0), 260.0) * (1.0 - wetness * 0.55);
             #endif
-            // Coated office glazing mirrors far more than a window does
-            float mirror = office ? 0.5 : 0.1;
-            mirror += 0.6 * pow(1.0 - max(dot(normal, toEye), 0.0), 5.0);
-            outgoingLight = mix(outgoingLight, sky, mirror * glass);
+            // Coated office glazing mirrors far more than a residential window does
+            float mirror = office ? 0.58 : 0.14;
+            mirror += 0.58 * pow(1.0 - max(dot(normal, toEye), 0.0), 5.0);
+            outgoingLight = mix(outgoingLight, sky, clamp(mirror * glass, 0.0, 0.9));
           }
           #include <opaque_fragment>
           `,
         )}`
+    if (options?.colorGrading) injectColorGrading(shader, options.colorGrading)
+    if (options?.fogUniforms) injectVolumetricFog(shader, options.fogUniforms)
   }
-  material.customProgramCacheKey = () => 'city-wall'
+  const keyFlags = `${options?.fogUniforms ? 1 : 0}:${options?.colorGrading ? 1 : 0}`
+  material.customProgramCacheKey = () => `city-wall-pbr:${keyFlags}`
   return {
     material,
     modules,
-    setLighting(mode: RideLightingMode) {
+    setLighting(mode: RideLightingMode, weather: WeatherCondition = 'clear') {
       const { zenith, horizon, ground } = RIDE_SKIES[mode]
       uniforms.skyZenith.value.setHex(zenith)
       uniforms.skyHorizon.value.setHex(horizon)
       uniforms.skyGround.value.setHex(ground)
-      uniforms.nightWindows.value = mode === 'night' ? 1.25 : mode === 'sunset' ? 0.5 : 0
+      uniforms.nightWindows.value =
+        mode === 'night'
+          ? 1.32
+          : mode === 'sunset'
+            ? 0.55
+            : weather === 'rain' || weather === 'fog'
+              ? 0.28
+              : 0
+      uniforms.wetness.value = weather === 'rain' ? 1 : weather === 'fog' ? 0.2 : 0
     },
   }
 }
@@ -388,13 +439,27 @@ type PhotoDetail = 0 | 1 | 2
  * Roofs show the satellite photo of the same spot; until it arrives, a plain weathered concrete.
  * The photo already holds the sunlight, so it is only toned and shaded like the ground around it.
  */
-function createRoofMaterial(photo: BlockPhoto, blockMeters: number, light: GroundLight) {
-  const material = new THREE.MeshLambertMaterial({ shadowSide: THREE.DoubleSide })
+function createRoofMaterial(
+  photo: BlockPhoto,
+  blockMeters: number,
+  light: GroundLight,
+  options?: {
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
+) {
+  const material = new THREE.MeshStandardMaterial({
+    shadowSide: THREE.DoubleSide,
+    roughness: 0.9,
+    metalness: 0.04,
+    envMapIntensity: 0.55,
+  })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.blockPhoto = photo.texture
     shader.uniforms.hasPhoto = photo.loaded
     shader.uniforms.photoTone = light.tone
     shader.uniforms.photoShade = light.shade
+    shader.uniforms.wetness = light.wetness
     shader.uniforms.blockMeters = { value: blockMeters }
     shader.vertexShader = `attribute float tint; varying vec2 vSpot; varying float vTint;\n${shader.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.0, 1.0);')
@@ -403,7 +468,7 @@ function createRoofMaterial(photo: BlockPhoto, blockMeters: number, light: Groun
         '#include <begin_vertex>\nvSpot = position.xy; vTint = tint;',
       )}`
     shader.fragmentShader = `uniform sampler2D blockPhoto; uniform float hasPhoto; uniform float blockMeters;
-      uniform vec3 photoTone; uniform float photoShade;
+      uniform vec3 photoTone; uniform float photoShade; uniform float wetness;
       varying vec2 vSpot; varying float vTint;\n${shader.fragmentShader
         .replace(
           '#include <shadowmap_pars_fragment>',
@@ -415,33 +480,58 @@ function createRoofMaterial(photo: BlockPhoto, blockMeters: number, light: Groun
           vec2 spot = vec2(vSpot.x, -vSpot.y) / blockMeters;
           // The photo shows the shaded street along a roof's edge, so parapets take little of it
           float share = vTint < 0.0 ? 0.35 : 1.0;
-          diffuseColor.rgb = mix(bare, texture2D(blockPhoto, ${PHOTO_UV('spot')}).rgb, hasPhoto * share);`,
+          diffuseColor.rgb = mix(bare, texture2D(blockPhoto, ${PHOTO_UV('spot')}).rgb, hasPhoto * share);
+          diffuseColor.rgb *= mix(1.0, 0.78, wetness);`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `float roughnessFactor = mix(0.92, 0.34, wetness);`,
         )
         .replace(
           '#include <opaque_fragment>',
-          `outgoingLight = diffuseColor.rgb * photoTone * mix(photoShade, 1.0, getShadowMask());
+          `outgoingLight = diffuseColor.rgb * photoTone * mix(photoShade, 1.0, getShadowMask()) + reflectedLight.directSpecular * (0.18 + 0.65 * wetness);
           // Parapets carry a negative tint and stand upright, so they catch less light
           if (vTint < 0.0) outgoingLight *= 0.72;
           #include <opaque_fragment>`,
         )}`
+    if (options?.colorGrading) injectColorGrading(shader, options.colorGrading)
+    if (options?.fogUniforms) injectVolumetricFog(shader, options.fogUniforms)
   }
-  material.customProgramCacheKey = () => 'city-roof'
+  const keyFlags = `${options?.fogUniforms ? 1 : 0}:${options?.colorGrading ? 1 : 0}`
+  material.customProgramCacheKey = () => `city-roof-pbr:${keyFlags}`
   return material
 }
 
-/** Crowns take the colour that the satellite photo shows at the same spot, where it is green. */
-function createTreeMaterial(leaves: THREE.Texture, photo: BlockPhoto, blockMeters: number) {
-  const material = new THREE.MeshLambertMaterial({
+/** Crowns take the colour that the satellite photo shows at the same spot, with waxy sheen, subsurface translucency, and gentle wind sway. */
+function createTreeMaterial(
+  leaves: THREE.Texture,
+  photo: BlockPhoto,
+  blockMeters: number,
+  options?: {
+    windTime?: { value: number }
+    wetness?: { value: number }
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
+) {
+  const windTime = options?.windTime ?? { value: 0 }
+  const wetness = options?.wetness ?? { value: 0 }
+  const material = new THREE.MeshStandardMaterial({
     map: leaves,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
+    roughness: 0.72,
+    metalness: 0.02,
+    envMapIntensity: 0.75,
   })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.blockPhoto = photo.texture
     shader.uniforms.hasPhoto = photo.loaded
     shader.uniforms.blockMeters = { value: blockMeters }
+    shader.uniforms.uWindTime = windTime
+    shader.uniforms.wetness = wetness
     shader.vertexShader = `attribute float part; varying float vPart; varying float vRise; varying vec2 vLeafAt;
-      uniform sampler2D blockPhoto; uniform float hasPhoto; uniform float blockMeters;
+      uniform sampler2D blockPhoto; uniform float hasPhoto; uniform float blockMeters; uniform float uWindTime;
       ${shader.vertexShader
         .replace(
           '#include <color_vertex>',
@@ -449,18 +539,26 @@ function createTreeMaterial(leaves: THREE.Texture, photo: BlockPhoto, blockMeter
           vec2 spot = vec2(instanceMatrix[3].x, -instanceMatrix[3].y) / blockMeters;
           vec3 seen = textureLod(blockPhoto, ${PHOTO_UV('spot')}, 3.0).rgb;
           float green = hasPhoto * smoothstep(0.02, 0.16, 1.0 - 0.95 * max(seen.r, seen.b) / max(seen.g, 0.01));
-          vColor.rgb = mix(vColor.rgb, min(seen * 1.5, vec3(0.16)), 0.7 * green);`,
+          vColor.rgb = mix(vColor.rgb, min(seen * 1.55, vec3(0.18)), 0.68 * green);`,
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
           vPart = part;
           vRise = position.z / ${TREE_MODEL_HEIGHT.toFixed(1)};
+          // Gentle natural wind sway strongest on outer/upper leaf cards
+          if (part > 1.5 && uWindTime > 0.0) {
+            float swaySeed = instanceMatrix[3].x * 0.17 + instanceMatrix[3].y * 0.23;
+            float swayAmp = 0.08 * smoothstep(0.25, 1.0, vRise);
+            transformed.x += sin(uWindTime * 1.35 + swaySeed + position.y * 0.5) * swayAmp;
+            transformed.y += cos(uWindTime * 1.08 + swaySeed * 1.3 + position.x * 0.5) * swayAmp * 0.7;
+          }
           // Trunk, core and leaves share no triangles, so each can read its own spot of the texture
           vec2 around = position.xy * 0.21 + position.z * 0.13;
           vLeafAt = part > 1.5 ? uv : part > 0.5 ? around : vec2(around.x * 3.1, vRise * 0.9);`,
         )}`
     shader.fragmentShader = `varying float vPart; varying float vRise; varying vec2 vLeafAt;
+      uniform float wetness;
       ${shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -470,10 +568,15 @@ function createTreeMaterial(leaves: THREE.Texture, photo: BlockPhoto, blockMeter
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          // Leaves let light through at the top; the inside of the crown stays dark
-          float open = smoothstep(0.3, 0.98, vRise);
-          diffuseColor.rgb *= (0.3 + 1.7 * leaf.r) * mix(0.42, 1.12, open) * (vPart > 1.5 ? 1.0 : 0.6);
-          if (vPart < 0.5) diffuseColor.rgb = vec3(0.17, 0.14, 0.11) * (0.45 + 1.1 * leaf.r);`,
+          // Leaves let warm light through at the top; the inside of the crown stays deep and shaded
+          float open = smoothstep(0.28, 0.98, vRise);
+          diffuseColor.rgb *= (0.34 + 1.68 * leaf.r) * mix(0.4, 1.15, open) * (vPart > 1.5 ? 1.0 : 0.58);
+          diffuseColor.rgb *= mix(1.0, 0.82, wetness);
+          if (vPart < 0.5) diffuseColor.rgb = vec3(0.16, 0.125, 0.095) * (0.45 + 1.05 * leaf.r);`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `float roughnessFactor = vPart < 0.5 ? 0.94 : mix(0.62, 0.24, wetness);`,
         )
         .replace(
           '#include <normal_fragment_begin>',
@@ -483,11 +586,21 @@ function createTreeMaterial(leaves: THREE.Texture, photo: BlockPhoto, blockMeter
         )
         .replace(
           '#include <aomap_fragment>',
-          // Sky light comes from the environment map, which this material does not read
-          'reflectedLight.indirectDiffuse *= 1.35;',
+          `reflectedLight.indirectDiffuse *= vPart < 0.5 ? 0.88 : mix(0.95, 1.38, open);
+          #if NUM_DIR_LIGHTS > 0
+            // Subtle subsurface translucency glow when sunlight filters through upper canopy
+            if (vPart > 1.5) {
+              vec3 viewDir = normalize(vViewPosition);
+              float backLit = pow(clamp(dot(viewDir, -directionalLights[0].direction), 0.0, 1.0), 3.0);
+              reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * backLit * open * 0.42;
+            }
+          #endif`,
         )}`
+    if (options?.colorGrading) injectColorGrading(shader, options.colorGrading)
+    if (options?.fogUniforms) injectVolumetricFog(shader, options.fogUniforms)
   }
-  material.customProgramCacheKey = () => 'city-tree'
+  const keyFlags = `${options?.fogUniforms ? 1 : 0}:${options?.colorGrading ? 1 : 0}`
+  material.customProgramCacheKey = () => `city-tree-pbr:${keyFlags}`
   return material
 }
 
@@ -625,7 +738,14 @@ type Block = {
 export type CityBlocks = {
   /** One child per block, each holding its meshes. */
   group: THREE.Group
-  update: (frameOrigin: MercatorCoordinate, frameMetres: number, lighting: RideLightingMode) => void
+  update: (
+    frameOrigin: MercatorCoordinate,
+    frameMetres: number,
+    lighting: RideLightingMode,
+    weather?: WeatherCondition,
+    timeSec?: number,
+    still?: boolean,
+  ) => void
   /** Draws a smaller, simpler city from now on, for devices that cannot keep up. */
   reduce: () => void
   dispose: () => void
@@ -642,26 +762,32 @@ export function createCityBlocks(params: {
   tiles: CityTileSource
   tracker: ThreeResourceTracker
   compact: boolean
+  quality?: RenderQualityProfile
   /** XYZ template of the satellite imagery; without it roofs stay plain. */
   imagery?: string
   sightline: SightlineClip
   light: GroundLight
+  fogUniforms?: VolumetricFogUniforms
+  colorGrading?: ColorGradingUniforms
   onChange?: () => void
 }): CityBlocks {
-  const { tiles, tracker, compact, imagery, sightline, light, onChange } = params
+  const { tiles, tracker, compact, quality, imagery, sightline, light, fogUniforms, colorGrading, onChange } = params
   const group = new THREE.Group()
-  let visibleMeters = compact ? 560 : 950
-  const sharpPhotoMeters = compact ? 0 : 110
-  const clearPhotoMeters = compact ? 200 : 420
+  let visibleMeters = quality?.cityVisibleMeters ?? (compact ? 560 : 950)
+  const sharpPhotoMeters = quality?.sharpPhotoMeters ?? (compact ? 0 : 110)
+  const clearPhotoMeters = quality?.clearPhotoMeters ?? (compact ? 200 : 420)
   /** Distances at which trees drop to their second and third level of detail. */
-  let treeDetailMeters = compact ? [0, 160] : [60, 190]
-  const shadowMeters = 170
+  let treeDetailMeters: readonly [number, number] =
+    quality?.treeDetailMeters ?? (compact ? [0, 160] : [60, 190])
+  const shadowMeters = quality?.shadowReachMeters ?? 170
+  const windTime = { value: 0 }
 
   const blocks = new Map<string, Block>()
   let wall: ReturnType<typeof createWallMaterial> | undefined
   let photosLoading = 0
   let disposed = false
   let lastLighting: RideLightingMode | undefined
+  let lastWeather: WeatherCondition | undefined
 
   const leaves = tracker.trackTex(createLeafTexture())
   const crownGeometries = [
@@ -678,11 +804,12 @@ export function createCityBlocks(params: {
       (textures) => {
         textures.forEach(tracker.trackTex)
         if (disposed) return textures.forEach((t) => t.dispose())
-        wall = createWallMaterial(...textures)
+        wall = createWallMaterial(...textures, { fogUniforms, colorGrading })
         tracker.trackMat(wall.material)
         tracker.trackTex(wall.modules)
         sightline.apply(wall.material)
         lastLighting = undefined
+        lastWeather = undefined
         onChange?.()
       },
       (error: unknown) => console.warn('The 3D buildings could not be loaded:', error),
@@ -720,7 +847,7 @@ export function createCityBlocks(params: {
     }
     if (built.walls && built.roofs && wall) {
       block.walls = new THREE.Mesh(built.walls, wall.material)
-      const roof = createRoofMaterial(block.photo, meters, light)
+      const roof = createRoofMaterial(block.photo, meters, light, { fogUniforms, colorGrading })
       sightline.apply(roof)
       block.roofs = new THREE.Mesh(built.roofs, roof)
       block.owned.push(built.walls, built.roofs, roof)
@@ -734,7 +861,12 @@ export function createCityBlocks(params: {
     }
     const count = built.trees.length / 4
     if (count > 0) {
-      const foliage = createTreeMaterial(leaves, block.photo, meters)
+      const foliage = createTreeMaterial(leaves, block.photo, meters, {
+        windTime,
+        wetness: light.wetness,
+        fogUniforms,
+        colorGrading,
+      })
       sightline.apply(foliage)
       const matrices = new Float32Array(count * 16)
       const colors = new Float32Array(count * 3)
@@ -851,11 +983,13 @@ export function createCityBlocks(params: {
 
   return {
     group,
-    update(frameOrigin, frameMetres, lighting) {
+    update(frameOrigin, frameMetres, lighting, weather = 'clear', timeSec = 0, still = false) {
+      windTime.value = still ? 0 : timeSec
       if (!wall) return
-      if (lighting !== lastLighting) {
+      if (lighting !== lastLighting || weather !== lastWeather) {
         lastLighting = lighting
-        wall.setLighting(lighting)
+        lastWeather = weather
+        wall.setLighting(lighting, weather)
       }
 
       const blockMeters = 1 / BLOCKS_PER_WORLD / frameMetres

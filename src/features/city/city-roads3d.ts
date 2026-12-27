@@ -1,5 +1,15 @@
 import * as THREE from 'three'
 import type { MercatorCoordinate } from 'maplibre-gl'
+import {
+  injectVolumetricFog,
+  type VolumetricFogUniforms,
+} from '../../core/rendering/atmospheric-fog.ts'
+import type { PbrTextureSet } from '../../core/rendering/pbr-textures.ts'
+import type { PlanarReflectionUniforms } from '../../core/rendering/planar-reflection.ts'
+import {
+  injectColorGrading,
+  type ColorGradingUniforms,
+} from '../../core/rendering/render-quality.ts'
 import type { ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
 import { RIDE_SKIES, type GroundLight } from './city-atmosphere3d.ts'
@@ -138,31 +148,64 @@ export function createGroundNoise(size = 256): THREE.DataTexture {
  * Asphalt with worn markings, kerbs and footpaths. It covers the satellite photo near the camera,
  * where the photo is blurred and full of parked cars, and dissolves into it further away.
  */
-function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
+function createRoadMaterial(
+  noise: THREE.Texture,
+  light: GroundLight,
+  options?: {
+    asphaltPbr?: PbrTextureSet
+    reflections?: PlanarReflectionUniforms
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
+) {
   const uniforms = {
     noiseMap: { value: noise },
     photoTone: light.tone,
     photoShade: light.shade,
+    wetness: light.wetness,
     lampGlow: { value: 0 },
     snowShare: { value: 0 },
+    uTime: { value: 0 },
+    skyReflectColor: { value: new THREE.Color(0x9fb8cf) },
+    uHasPlanar: { value: options?.reflections ? 1 : 0 },
+    uReflectTex: options?.reflections?.uReflectTex ?? { value: null },
+    uReflectMatrix: options?.reflections?.uReflectMatrix ?? { value: new THREE.Matrix4() },
+    uReflectStrength: options?.reflections?.uReflectStrength ?? { value: 0 },
   }
-  const material = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false })
+  const material = new THREE.MeshStandardMaterial({
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.9,
+    metalness: 0.04,
+    envMapIntensity: 0.85,
+  })
+  void options?.asphaltPbr
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = `
       attribute vec4 lane; attribute vec4 ends; attribute vec4 look;
+      uniform mat4 uReflectMatrix;
       varying vec4 vLane; varying vec4 vEnds; varying vec4 vLook; varying vec2 vSpot;
+      varying vec4 vReflectCoord;
+      varying vec3 vRoadWorldPos;
       ${shader.vertexShader
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.0, 1.0);')
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          vLane = lane; vEnds = ends; vLook = look; vSpot = position.xy;`,
+          vLane = lane; vEnds = ends; vLook = look; vSpot = position.xy;
+          vec4 roadWorld = modelMatrix * vec4(transformed, 1.0);
+          vRoadWorldPos = roadWorld.xyz;
+          vReflectCoord = uReflectMatrix * roadWorld;`,
         )}`
     shader.fragmentShader = `
       uniform sampler2D noiseMap; uniform vec3 photoTone; uniform float photoShade;
-      uniform float lampGlow; uniform float snowShare;
+      uniform float wetness; uniform float lampGlow; uniform float snowShare; uniform float uTime;
+      uniform vec3 skyReflectColor;
+      uniform float uHasPlanar; uniform sampler2D uReflectTex; uniform float uReflectStrength;
       varying vec4 vLane; varying vec4 vEnds; varying vec4 vLook; varying vec2 vSpot;
+      varying vec4 vReflectCoord;
+      varying vec3 vRoadWorldPos;
       // A painted line of a given width, as sharp as the pixels allow
       float stripe(float at, float halfWidth, float blur) {
         return (1.0 - smoothstep(halfWidth - blur, halfWidth + blur, abs(at))) * min(1.0, halfWidth / blur);
@@ -196,7 +239,7 @@ function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
           asphalt *= 0.72 + 0.4 * fine.r * smoothstep(60.0, 8.0, far) + 0.2 * worn.b;
           float inLane = mod(halfWidth - ${(0.35).toFixed(2)} - (oneWay ? across : abs(across)), laneWidth) / laneWidth;
           float tracks = stripe(abs(inLane - 0.5) - 0.24, 0.09, 0.09);
-          asphalt *= 1.0 - (city ? 0.13 : 0.07) * tracks;
+          asphalt *= 1.0 - (city ? 0.15 : 0.08) * tracks;
           asphalt *= 1.0 - 0.1 * stripe(inLane - 0.5, 0.05, 0.08) * worn.g;
           // Repair patches and cracks
           float patchy = smoothstep(0.6, 0.72, texture2D(noiseMap, vec2(across * 0.05, along * 0.012) + vLook.w).b);
@@ -204,6 +247,11 @@ function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
           asphalt *= 1.0 - 0.45 * (1.0 - fine.a) * smoothstep(0.45, 0.75, worn.g) * smoothstep(50.0, 10.0, far);
           vec3 dust = mix(vec3(0.33, 0.27, 0.2), vec3(0.42, 0.36, 0.28), worn.g);
           asphalt = mix(asphalt, dust, 0.75 * smoothstep(city ? 0.7 : 1.1, 0.0, fromEdge + 0.5 * worn.b - 0.25));
+
+          // Puddle mask driven by low-frequency noise + rain wetness
+          float puddleMask = smoothstep(0.42, 0.68, wide.g * 0.7 + worn.b * 0.3) * wetness * step(0.15, fromEdge);
+          // Wet asphalt darkens dramatically via internal scattering
+          asphalt *= mix(1.0, 0.52, wetness * (0.65 + 0.35 * puddleMask));
 
           // Markings stop short of a junction
           float toMouth = min(along - vEnds.x, vEnds.y - along);
@@ -232,10 +280,11 @@ function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
             }
             marks *= wear;
           }
-          asphalt = mix(asphalt, vec3(0.62, 0.61, 0.57), min(1.0, marks) * 0.85);
-          asphalt = mix(asphalt, vec3(0.62, 0.42, 0.09), min(1.0, yellow) * 0.85);
+          asphalt = mix(asphalt, vec3(0.66, 0.65, 0.61), min(1.0, marks) * 0.86);
+          asphalt = mix(asphalt, vec3(0.68, 0.46, 0.11), min(1.0, yellow) * 0.86);
 
           float sheet = 1.0;
+          float roadSurfaceGloss = clamp(0.14 + 0.16 * tracks + 0.1 * patchy + wetness * (0.48 + 0.38 * puddleMask), 0.0, 0.96);
           diffuseColor.rgb = asphalt;
           if (city) {
             // Kerb stones, painted black and yellow beside a median, then a paved footpath
@@ -257,9 +306,11 @@ function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
             vec3 planted = mix(vec3(0.27, 0.21, 0.15), mix(vec3(0.07, 0.1, 0.035), vec3(0.15, 0.18, 0.07), fine.b), green);
             planted *= 0.7 + 0.5 * fine.r * smoothstep(60.0, 8.0, far) + 0.2 * worn.g;
             vec3 beside = mix(stone, median ? planted : paving, smoothstep(0.24 - blurAcross, 0.24 + blurAcross, past));
-            // The kerb throws a thin line of shade onto the road
-            diffuseColor.rgb *= 1.0 - 0.45 * stripe(past + 0.05, 0.05, blurAcross);
+            beside *= mix(1.0, 0.72, wetness);
+            // The kerb throws a thin line of shade / contact AO onto the road
+            diffuseColor.rgb *= 1.0 - 0.52 * stripe(past + 0.06, 0.07, blurAcross);
             diffuseColor.rgb = mix(diffuseColor.rgb, beside, kerb);
+            roadSurfaceGloss = mix(roadSurfaceGloss, median ? 0.05 : 0.12 + wetness * 0.3, kerb);
             float ends = smoothstep(-0.4, 0.6, toMouth);
             float width = median ? middle + 0.2 : ${FOOTPATH_M.toFixed(1)};
             sheet = median ? 1.0 : 1.0 - smoothstep(width, width + 0.35, past + 0.4 * (worn.b - 0.5));
@@ -272,21 +323,61 @@ function createRoadMaterial(noise: THREE.Texture, light: GroundLight) {
           diffuseColor.a = sheet * mix(0.97, 0.3, smoothstep(70.0, 420.0, far));`,
         )
         .replace(
+          '#include <roughnessmap_fragment>',
+          `float roughnessFactor = clamp(mix(0.92, 0.14, roadSurfaceGloss) + (fine.r - 0.5) * (0.14 * (1.0 - puddleMask)), 0.06, 0.98);`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+          // World-space micro-normal aggregate bump (flattened inside wet puddles)
+          float bumpAtten = smoothstep(55.0, 6.0, far) * (1.0 - puddleMask * 0.88);
+          if (bumpAtten > 0.01) {
+            float hL = texture2D(noiseMap, (vSpot - vec2(0.06, 0.0)) * 0.55).r;
+            float hR = texture2D(noiseMap, (vSpot + vec2(0.06, 0.0)) * 0.55).r;
+            float hD = texture2D(noiseMap, (vSpot - vec2(0.0, 0.06)) * 0.55).r;
+            float hU = texture2D(noiseMap, (vSpot + vec2(0.0, 0.06)) * 0.55).r;
+            vec2 grad = vec2(hL - hR, hD - hU) * 0.16 * bumpAtten;
+            normal = normalize(normal + vec3(grad, 0.0));
+          }`,
+        )
+        .replace(
           '#include <opaque_fragment>',
-          `outgoingLight = diffuseColor.rgb * photoTone * mix(photoShade, 1.0, getShadowMask());
+          `float roadShadow = mix(photoShade, 1.0, getShadowMask());
+          vec3 baseRoad = diffuseColor.rgb * photoTone * roadShadow;
+          vec3 viewDir = normalize(cameraPosition - vRoadWorldPos);
+          float fresnel = pow(1.0 - max(dot(viewDir, vec3(0.0, 0.0, 1.0)), 0.0), 4.0);
+          float reflMask = clamp((0.04 + 0.22 * tracks + wetness * (0.35 + 0.6 * puddleMask)) * (0.28 + 0.72 * fresnel), 0.0, 0.75);
+          vec3 reflCol = skyReflectColor * (0.65 + 0.35 * roadShadow);
+          if (uHasPlanar > 0.5 && uReflectStrength > 0.01 && vReflectCoord.w > 0.001) {
+            vec2 rUv = vReflectCoord.xy / vReflectCoord.w;
+            // Subtle rain ripple distortion inside puddles
+            float ripple = sin(vSpot.x * 9.0 + uTime * 4.5) * cos(vSpot.y * 11.0 - uTime * 3.8) * 0.0028 * puddleMask;
+            vec2 sampleUv = clamp(rUv + vec2(ripple, ripple * 0.7), 0.002, 0.998);
+            vec3 planar = texture2D(uReflectTex, sampleUv).rgb;
+            reflCol = mix(reflCol, planar, 0.85);
+            baseRoad = mix(baseRoad, reflCol, reflMask * uReflectStrength * 1.4);
+          } else if (wetness > 0.02) {
+            baseRoad = mix(baseRoad, reflCol, reflMask * wetness * 0.45);
+          }
+          // Subtle dry/damp specular sheen from the directional light & street lamps
+          outgoingLight = baseRoad + reflectedLight.directSpecular * (0.35 + 1.1 * roadSurfaceGloss);
           if (lampGlow > 0.0 && city) {
-            // Pools of light under the street lamps
+            // Pools of light under the street lamps (elongated sheen on wet roads)
             float run = mod(along, ${LAMP_SPACING_M.toFixed(1)}) - ${(LAMP_SPACING_M / 2).toFixed(1)};
             float side = halfWidth - 1.4;
             float reach = across - side;
             if (!oneWay && halfWidth > 5.0) reach = abs(across) - side;
-            float pool = exp(-(run * run / 60.0 + reach * reach / 34.0));
-            outgoingLight += diffuseColor.rgb * vec3(1.0, 0.8, 0.55) * pool * lampGlow;
+            float stretch = mix(1.0, 1.55, wetness);
+            float pool = exp(-(run * run / (60.0 * stretch) + reach * reach / 34.0));
+            outgoingLight += (diffuseColor.rgb * 1.0 + vec3(0.28) * wetness) * vec3(1.0, 0.8, 0.55) * pool * lampGlow;
           }
           #include <opaque_fragment>`,
         )}`
+    if (options?.colorGrading) injectColorGrading(shader, options.colorGrading)
+    if (options?.fogUniforms) injectVolumetricFog(shader, options.fogUniforms)
   }
-  material.customProgramCacheKey = () => 'city-road'
+  const keyFlags = `${options?.reflections ? 1 : 0}:${options?.fogUniforms ? 1 : 0}:${options?.colorGrading ? 1 : 0}`
+  material.customProgramCacheKey = () => `city-road-pbr:${keyFlags}`
   return { material, uniforms }
 }
 
@@ -309,6 +400,8 @@ export type CityRoadSurface = {
     frameMetres: number
     lighting: RideLightingMode
     snowy: boolean
+    wetness?: number
+    timeSec?: number
   }) => void
   dispose: () => void
 }
@@ -319,17 +412,43 @@ export function createCityRoadSurface(params: {
   tracker: ThreeResourceTracker
   light: GroundLight
   noise: THREE.Texture
+  asphaltPbr?: PbrTextureSet
+  reflections?: PlanarReflectionUniforms
+  fogUniforms?: VolumetricFogUniforms
+  colorGrading?: ColorGradingUniforms
   prepareMaterial?: (material: THREE.Material) => void
 }): CityRoadSurface {
-  const { network, tracker, light, noise, prepareMaterial } = params
+  const {
+    network,
+    tracker,
+    light,
+    noise,
+    asphaltPbr,
+    reflections,
+    fogUniforms,
+    colorGrading,
+    prepareMaterial,
+  } = params
   const { trackGeo, trackMat } = tracker
   const group = new THREE.Group()
-  const surface = createRoadMaterial(noise, light)
+  const surface = createRoadMaterial(noise, light, {
+    asphaltPbr,
+    reflections,
+    fogUniforms,
+    colorGrading,
+  })
   trackMat(surface.material)
 
-  const steel = trackMat(new THREE.MeshLambertMaterial({ color: 0x8b9094 }))
+  const steel = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x8b9094, metalness: 0.72, roughness: 0.36 }),
+  )
   const lens = trackMat(
-    new THREE.MeshLambertMaterial({ color: 0xd9dcdc, emissive: 0xffd9a0, emissiveIntensity: 0 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xd9dcdc,
+      emissive: 0xffd9a0,
+      emissiveIntensity: 0,
+      roughness: 0.25,
+    }),
   )
   prepareMaterial?.(steel)
   prepareMaterial?.(lens)
@@ -438,15 +557,17 @@ export function createCityRoadSurface(params: {
 
   return {
     group,
-    update({ frameOrigin, frameMetres, lighting, snowy }) {
+    update({ frameOrigin, frameMetres, lighting, snowy, timeSec }) {
       if (lighting !== lastLighting) {
         lastLighting = lighting
         const night = { day: 0, sunset: 0.35, night: 1 }[lighting]
         surface.uniforms.lampGlow.value = night * 2.4
-        lens.emissiveIntensity = night * 3.2
+        surface.uniforms.skyReflectColor.value.setHex(RIDE_SKIES[lighting].horizon)
+        lens.emissiveIntensity = night * 3.4
         steel.color.setHex(lighting === 'night' ? 0x4a5058 : 0x8b9094)
         lens.color.setHex(RIDE_SKIES[lighting].photo)
       }
+      if (timeSec !== undefined) surface.uniforms.uTime.value = timeSec
       surface.uniforms.snowShare.value = snowy ? 0.8 : 0
       if (version !== network.version()) {
         let settled = true

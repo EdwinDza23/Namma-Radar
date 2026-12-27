@@ -1,7 +1,10 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import type { VolumetricFogUniforms } from '../../core/rendering/atmospheric-fog.ts'
+import type { ColorGradingUniforms } from '../../core/rendering/render-quality.ts'
 import type { ThreeResourceTracker } from '../../core/ride3d-utils.ts'
 import type { RideLightingMode } from '../../core/tracking.ts'
+import type { WeatherCondition } from '../../core/weather.ts'
 import type { ServiceType } from '../../vehicleMarkers.ts'
 import { createVehicleMaterial, type VehicleMaterial } from '../city/vehicles/vehicle-material.ts'
 import { buildBusGeometry, BUS_SHAPE, paintBus } from './bus-body3d.ts'
@@ -98,16 +101,21 @@ export type BusModel = {
 
 export type BusFactory = {
   spawn: () => BusModel
-  setLighting: (lighting: RideLightingMode) => void
+  setLighting: (lighting: RideLightingMode, weather?: WeatherCondition) => void
 }
 
 /** Builds buses that share all geometry and most materials. */
 export function createBusFactory(
   tracker: ThreeResourceTracker,
   initialLighting: RideLightingMode,
+  options?: {
+    fogUniforms?: VolumetricFogUniforms
+    colorGrading?: ColorGradingUniforms
+  },
 ): BusFactory {
   const { trackGeo, trackMat, trackTex } = tracker
   let lighting = initialLighting
+  let weather: WeatherCondition = 'clear'
   let lights = LIGHTS[lighting]
 
   const bodyGeometry = trackGeo(buildBusGeometry())
@@ -119,9 +127,9 @@ export function createBusFactory(
       const atlas = paintBus(service)
       trackTex(atlas.color)
       trackTex(atlas.surface)
-      livery = createVehicleMaterial(atlas)
+      livery = createVehicleMaterial(atlas, options)
       trackMat(livery.material)
-      livery.setLighting(lighting)
+      livery.setLighting(lighting, weather)
       liveries.set(service, livery)
     }
     return livery.material
@@ -162,12 +170,14 @@ export function createBusFactory(
   const snowGeo = trackGeo(new RoundedBoxGeometry(2.3, 11.6, 0.2, 3, 0.09))
 
   return {
-    setLighting(next) {
+    setLighting(next, nextWeather: WeatherCondition = 'clear') {
       lighting = next
+      weather = nextWeather
       lights = LIGHTS[next]
-      for (const livery of liveries.values()) livery.setLighting(next)
-      haloMat.opacity = lights.halo
-      beamMat.opacity = lights.beam
+      const wetBoost = weather === 'rain' ? 1.25 : weather === 'fog' ? 1.15 : 1
+      for (const livery of liveries.values()) livery.setLighting(next, weather)
+      haloMat.opacity = Math.min(1, Math.max(lights.halo, weather === 'rain' ? 0.32 : 0) * wetBoost)
+      beamMat.opacity = Math.min(0.65, Math.max(lights.beam, weather === 'rain' ? 0.14 : 0) * wetBoost)
     },
     spawn() {
       const root = new THREE.Group()
