@@ -71,6 +71,8 @@ export interface CityDatasetPaths {
   busStops?: string
   busShapes?: string
   busPatternsBase?: string
+  /** Shards of stop times by route, numbered like the patterns. */
+  busTimetableBase?: string
   busManifest?: string
   busSchedules?: string
   metroNetwork?: string

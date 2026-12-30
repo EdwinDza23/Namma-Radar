@@ -13,11 +13,33 @@ import {
   type MapPoint,
   type RoadPath,
 } from './bus-road-path.ts'
+import { buildBusRun, type BusRun } from './bus-run.ts'
 
 const MAX_ROAD_DISTANCE_METERS = 70
 const MAX_HEADING_DIFFERENCE = 100
 const DECODED_LIMIT = 1_500
 const RETRY_AFTER_MS = 30_000
+/** The live feed names the trip, and with it the shape: no need to look further if it fits. */
+const TRIP_SHAPE_METERS = 40
+const TRIP_SHAPE_TURN = 60
+/** A bus this close to its first stop is waiting to depart, not driving. */
+const AT_FIRST_STOP_METERS = 150
+
+/** One timetable of a shape, as written by scripts/import_bus_timetable.py. */
+export type PackedTimetable = {
+  /** Metres along the shape: the first stop, then the steps from stop to stop. */
+  m: number[]
+  /** Seconds from each stop to the next. */
+  s: number[]
+  length: number
+  /** Departure of each trip, in minutes after midnight. */
+  trips: Record<string, number>
+}
+
+/** A trip's timetable along a road, and how long the bus still waits before it departs. */
+export type BusTimetable = { run: BusRun; waitSec: number }
+
+type RoadBus = Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'> & { tripId?: string }
 
 export interface BusShapesLoaderOptions extends CityLoaderContext {
   city?: City
@@ -28,6 +50,7 @@ export interface BusShapesLoaderOptions extends CityLoaderContext {
 
 export interface BusRoadsOptions extends BusShapesLoaderOptions {
   patternsBase?: string
+  timetableBase?: string
   projection?: EquirectangularProjection
 }
 
@@ -68,11 +91,14 @@ export function loadRouteShapes(options?: BusShapesLoaderOptions): Promise<Recor
 export type BusRoads = {
   /** Downloads the roads of these routes; `onLoaded` runs once for each batch that arrives. */
   request: (routeIds: Iterable<string>, onLoaded: () => void) => void
-  roadOf: (
-    vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
-    at: MapPoint,
-    heading?: number,
-  ) => RoadPath | undefined
+  roadOf: (vehicle: RoadBus, at: MapPoint, heading?: number) => RoadPath | undefined
+  /** How the bus's trip continues by its timetable from a place on the road `roadOf` found. */
+  runOf: (
+    vehicle: RoadBus,
+    path: RoadPath,
+    along: number,
+    epochMs?: number,
+  ) => BusTimetable | undefined
   /** The road, stops and destination last found for a bus; 'loading' until its shapes arrived. */
   tripOf: (
     vehicle: Pick<Vehicle, 'id' | 'routeId' | 'vehicleKey'>,
@@ -89,6 +115,7 @@ export function createBusRoads(
   const cache = options?.cache ?? cityCacheManager
   const shapesUrl = options?.shapesUrl ?? getDatasetPath(city, 'busShapes')
   const patternsBase = options?.patternsBase ?? getDatasetPath(city, 'busPatternsBase')
+  const timetableBase = options?.timetableBase ?? getDatasetPath(city, 'busTimetableBase')
   const projection =
     options?.projection ??
     createEquirectangularProjection(city.map.projectionAnchor.lat, city.map.projectionAnchor.lon)
@@ -99,6 +126,15 @@ export function createBusRoads(
   const shapesByRoute = new Map<string, Pattern[]>()
   const decoded = new Map<string, RoadPath>()
   const lastShapeByBus = new Map<string, Pattern>()
+  const timetables = new Map<string, PackedTimetable[]>()
+  const runs = new WeakMap<PackedTimetable, { path: RoadPath; run: BusRun | undefined }>()
+  const minuteOfDay = new Intl.DateTimeFormat('en-GB', {
+    timeZone: city.timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
   let shapes: Record<string, string> | undefined
 
   const pathFor = (shapeId: string): RoadPath | undefined => {
@@ -111,6 +147,40 @@ export function createBusRoads(
       decoded.set(shapeId, path)
     }
     return path.xs.length > 1 ? path : undefined
+  }
+
+  /** Buses keep a typical pace without their timetable, so a failure here holds nothing up. */
+  const loadTimetable = async (bucket: number) => {
+    if (!timetableBase) return
+    const name = String(bucket).padStart(2, '0')
+    try {
+      const shard = await loadCityDataset<Record<string, PackedTimetable[]>>({
+        city,
+        cityId: city.id,
+        provider,
+        providerId: provider?.id,
+        datasetKey: `bus-timetable-${name}`,
+        url: `${timetableBase}/${name}.json`,
+        cache,
+        cityEpoch: options?.cityEpoch,
+        getCurrentEpoch: options?.getCurrentEpoch,
+        fetchImpl: options?.fetchImpl,
+        signal: options?.signal,
+        label: 'Bus timetable',
+      })
+      for (const [shapeId, list] of Object.entries(shard)) timetables.set(shapeId, list)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      console.warn('Bus timetable could not be loaded:', error)
+    }
+  }
+
+  /** Seconds until this minute of the day, negative once it has passed. */
+  const secondsUntil = (minute: number, epochMs: number): number => {
+    const [hours, minutes, seconds] = minuteOfDay.format(epochMs).split(':').map(Number)
+    const ahead = minute * 60 - (hours! * 3600 + minutes! * 60 + seconds!)
+    // Trips after midnight count on past 24:00
+    return ((((ahead + 43_200) % 86_400) + 86_400) % 86_400) - 43_200
   }
 
   const loadBucket = async (bucket: number) => {
@@ -159,6 +229,7 @@ export function createBusRoads(
           signal: options?.signal,
         }).then((loaded) => (shapes = loaded)),
         ...[...buckets].map(loadBucket),
+        ...[...buckets].map(loadTimetable),
       ])
         .finally(() => {
           for (const bucket of buckets) settledBuckets.add(bucket)
@@ -176,9 +247,22 @@ export function createBusRoads(
       if (!shapes) return undefined
       const key = getVehicleKey(vehicle)
       const lastShape = lastShapeByBus.get(key)
+      const tripShapeId = vehicle.tripId?.split(':')[0]
       let best: { shape: Pattern; path: RoadPath } | undefined
       let bestCost = Infinity
-      for (const shape of shapesByRoute.get(vehicle.routeId) ?? []) {
+      const candidates = shapesByRoute.get(vehicle.routeId) ?? []
+      const own = candidates.find(({ shapeId }) => shapeId === tripShapeId)
+      const ownPath = own && pathFor(own.shapeId)
+      const ownPlace = ownPath && projectToRoad(ownPath, at, { heading })
+      if (
+        ownPlace &&
+        ownPlace.distance <= TRIP_SHAPE_METERS &&
+        (heading === undefined || headingDifference(ownPlace.heading, heading) <= TRIP_SHAPE_TURN)
+      ) {
+        lastShapeByBus.set(key, own)
+        return ownPath
+      }
+      for (const shape of candidates) {
         const path = pathFor(shape.shapeId)
         const place = path && projectToRoad(path, at, { heading })
         if (!path || !place || place.distance > MAX_ROAD_DISTANCE_METERS) continue
@@ -192,6 +276,35 @@ export function createBusRoads(
       }
       if (best) lastShapeByBus.set(key, best.shape)
       return best?.path
+    },
+    runOf(vehicle, path, along, epochMs = Date.now()) {
+      const shapeId = lastShapeByBus.get(getVehicleKey(vehicle))?.shapeId
+      const known = shapeId === undefined ? undefined : timetables.get(shapeId)
+      if (!known) return undefined
+      const [tripShapeId, trip = ''] = (vehicle.tripId ?? '').split(':')
+      const own =
+        tripShapeId === shapeId ? known.find(({ trips }) => Object.hasOwn(trips, trip)) : undefined
+      const timetable = own ?? known[0]!
+      let cached = runs.get(timetable)
+      if (cached?.path !== path) {
+        // The path cuts its corners, so it is a little shorter than the shape it was made from
+        const scale = path.length / timetable.length
+        let meters = 0
+        let seconds = 0
+        cached = {
+          path,
+          run: buildBusRun(
+            timetable.m.map((_, i) => (seconds += timetable.s[i - 1] ?? 0)),
+            timetable.m.map((step) => (meters += step) * scale),
+            path.length,
+          ),
+        }
+        runs.set(timetable, cached)
+      }
+      const { run } = cached
+      if (!run) return undefined
+      const waits = own && along <= timetable.m[0]! + AT_FIRST_STOP_METERS
+      return { run, waitSec: waits ? Math.max(0, secondsUntil(own.trips[trip]!, epochMs)) : 0 }
     },
     tripOf(vehicle) {
       if (!shapesUrl || !patternsBase) return undefined

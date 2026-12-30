@@ -139,6 +139,8 @@ export type BusTripProgress = {
   heading?: number
   /** True when vehicle timestamp is fresh (<= 60s). */
   isFreshLive: boolean
+  /** Whether route progress and distances use road-snapped shapes or stop-sequence chords. */
+  geometrySource: 'route_shape' | 'stop_sequence'
   stopStates: BusStopProgress[]
   completedCount: number
 }
@@ -369,6 +371,7 @@ export function computeBusTripProgress(
     speedKmh,
     heading: options.liveHeading ?? vehicle.bearing ?? busPos.heading,
     isFreshLive,
+    geometrySource: hasRoadShape ? 'route_shape' : 'stop_sequence',
     stopStates,
     completedCount,
   }

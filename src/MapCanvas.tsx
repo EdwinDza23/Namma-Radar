@@ -106,6 +106,7 @@ import { MapLayersPopover } from './components/MapLayersPopover'
 import { Compass, House, Layers, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
 
 import type { ActiveMapEvent } from './events/shared/use-event-studio'
+import type { SelectedPlaceMarker } from './core/search/place-search'
 
 const EventParticleOverlay = lazy(() => import('./events/shared/event-particle-overlay'))
 
@@ -212,6 +213,9 @@ type Props = {
   multiCityJourneyFocusCount?: number
   christmasMode?: boolean
   activeEvent?: ActiveMapEvent
+  /** Selected place pin from global Google-Maps-style place search. */
+  selectedPlace?: SelectedPlaceMarker
+  onClearSelectedPlace?: () => void
 }
 
 const BMTC_LAYER_IDS = [
@@ -747,8 +751,8 @@ function shortestAngle(degrees: number) {
 const UNCLUSTERED_ZOOM = 13
 /** The whole of Bengaluru; the map cannot be zoomed out further. */
 const MIN_ZOOM = 9
-/** From here on a bus visibly leaves the road when it cuts a corner. */
-const BUS_ROADS_ZOOM = 13.5
+/** From here on buses are drawn one by one, and need their road to keep driving between positions. */
+const BUS_ROADS_ZOOM = UNCLUSTERED_ZOOM
 
 /**
  * The closer the view, the more pixels a bus covers per second. Every update sends all buses in view
@@ -943,6 +947,8 @@ export function MapCanvas({
   multiCityJourneyFocusCount = 0,
   christmasMode = false,
   activeEvent,
+  selectedPlace,
+  onClearSelectedPlace,
 }: Props) {
   const activeCity = city ?? getDefaultCity()
   const activeBusOperators = useMemo(
@@ -960,6 +966,8 @@ export function MapCanvas({
   ]
   const previousCityIdRef = useRef(activeCity.id)
   const container = useRef<HTMLDivElement>(null)
+  const placeMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const lastFocusedPlaceIdRef = useRef<string>('')
   const mapRef = useRef<MapInstance | null>(null)
   const viewRef = useRef<
     { center: [number, number]; zoom: number; bearing: number; pitch: number } | undefined
@@ -1117,6 +1125,7 @@ export function MapCanvas({
     () =>
       createBusMotionEngine({
         roadOf: (...bus) => busRoadsRef.current.roadOf(...bus),
+        runOf: (...bus) => busRoadsRef.current.runOf(...bus),
         projection: busProjection,
         budgetMs: 4,
       }),
@@ -1183,7 +1192,7 @@ export function MapCanvas({
   metroFleetRecordsRef.current = metro?.fleetTrains ?? []
   vehiclesRef.current = vehicles
   rideRef.current = ride
-  trackedVehicleIdRef.current = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
+  trackedVehicleIdRef.current = ride?.vehicleId || followVehicleId || selectedVehicleId
   highlightRouteRef.current = highlightRouteId
   mapTimestampRef.current = mapTimestamp
   christmasModeRef.current = Boolean(christmasMode)
@@ -2407,7 +2416,7 @@ export function MapCanvas({
 
   useEffect(() => {
     const map = mapRef.current
-    const bmtcId = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
+    const bmtcId = ride?.vehicleId || followVehicleId || selectedVehicleId
     const bmtcCameraActive = Boolean(ride?.vehicleId || followVehicleId)
     const metroJourneyId = metro?.selectedJourney?.id ?? ''
     const hasJourneyTracking = Boolean(
@@ -3284,7 +3293,7 @@ export function MapCanvas({
       performance.now(),
       mapTimestampRef.current === null || mapTimestampRef.current === undefined ? undefined : 1.25,
     )
-    const trackedId = ride?.vehicleId ?? followVehicleId ?? selectedVehicleId
+    const trackedId = ride?.vehicleId || followVehicleId || selectedVehicleId
     const trackedVehicle = vehicles.find((vehicle) => getVehicleKey(vehicle) === trackedId)
     if (trackedId && trackedVehicle)
       lastTrackedVehicleRef.current = { id: trackedId, vehicle: trackedVehicle }
@@ -3420,10 +3429,11 @@ export function MapCanvas({
       const view = map.getZoom() >= BUS_ROADS_ZOOM ? map.getBounds() : undefined
       const trackedId = trackedVehicleIdRef.current
       for (const vehicle of vehiclesRef.current) {
-        if (vehicle.id !== trackedId && !view?.contains([vehicle.lon, vehicle.lat])) continue
+        const key = getVehicleKey(vehicle)
+        if (key !== trackedId && !view?.contains([vehicle.lon, vehicle.lat])) continue
         routeIds.add(vehicle.routeId)
-        if (vehicle.id === trackedId) wanted.unshift(vehicle.id)
-        else wanted.push(vehicle.id)
+        if (key === trackedId) wanted.unshift(key)
+        else wanted.push(key)
       }
       busRoads.request(routeIds, () => busMotion.replan(performance.now(), wanted))
     }
@@ -3432,7 +3442,8 @@ export function MapCanvas({
     return () => {
       map.off('moveend', requestRoads)
     }
-  }, [busMotion, busRoads, followVehicleId, mode, ready, ride?.vehicleId, vehicles.length > 0])
+    // Every update can bring buses of other routes into view
+  }, [busMotion, busRoads, followVehicleId, mode, ready, ride?.vehicleId, selectedVehicleId, vehicles])
 
   useEffect(() => {
     if (!ready) return
@@ -3559,6 +3570,90 @@ export function MapCanvas({
       duration: 750,
     })
   }, [focusedStop, mode, ready, sidebarCollapsed])
+
+  // Google-Maps-style location marker & smooth camera transition for searched places
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map) return
+
+    if (!selectedPlace) {
+      placeMarkerRef.current?.remove()
+      placeMarkerRef.current = null
+      lastFocusedPlaceIdRef.current = ''
+      return
+    }
+
+    placeMarkerRef.current?.remove()
+
+    const root = document.createElement('div')
+    root.className = 'place-pin'
+    root.setAttribute('role', 'img')
+    root.setAttribute('aria-label', `${selectedPlace.name}, ${selectedPlace.subtitle}`)
+
+    const card = document.createElement('div')
+    card.className = 'place-pin-card'
+
+    const textWrap = document.createElement('div')
+    textWrap.className = 'place-pin-copy'
+
+    const title = document.createElement('strong')
+    title.textContent = selectedPlace.name
+    textWrap.appendChild(title)
+
+    if (selectedPlace.subtitle) {
+      const sub = document.createElement('span')
+      sub.textContent = selectedPlace.subtitle
+      textWrap.appendChild(sub)
+    }
+
+    card.appendChild(textWrap)
+
+    if (onClearSelectedPlace) {
+      const closeBtn = document.createElement('button')
+      closeBtn.type = 'button'
+      closeBtn.className = 'place-pin-close'
+      closeBtn.setAttribute('aria-label', 'Remove location pin')
+      closeBtn.textContent = '×'
+      closeBtn.addEventListener('click', (event) => {
+        event.stopPropagation()
+        onClearSelectedPlace()
+      })
+      card.appendChild(closeBtn)
+    }
+
+    const teardrop = document.createElement('div')
+    teardrop.className = 'place-pin-drop'
+    const dot = document.createElement('span')
+    dot.className = 'place-pin-dot'
+    teardrop.appendChild(dot)
+
+    root.appendChild(card)
+    root.appendChild(teardrop)
+
+    const marker = new maplibregl.Marker({
+      element: root,
+      anchor: 'bottom',
+    })
+      .setLngLat([selectedPlace.lon, selectedPlace.lat])
+      .addTo(map)
+    placeMarkerRef.current = marker
+
+    if (lastFocusedPlaceIdRef.current !== selectedPlace.id) {
+      lastFocusedPlaceIdRef.current = selectedPlace.id
+      map.flyTo({
+        center: [selectedPlace.lon, selectedPlace.lat],
+        zoom: Math.max(9.5, Math.min(17.5, selectedPlace.zoom || 14.5)),
+        padding: mapPadding(map, sidebarCollapsed),
+        duration: 850,
+        essential: true,
+      })
+    }
+
+    return () => {
+      marker.remove()
+      if (placeMarkerRef.current === marker) placeMarkerRef.current = null
+    }
+  }, [onClearSelectedPlace, ready, selectedPlace, sidebarCollapsed])
 
   useEffect(() => {
     if (!ready || !mapRef.current || !locateRequest) return

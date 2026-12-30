@@ -1,0 +1,30 @@
+# Example Caddy TLS-terminating reverse proxy for Namma Radar Mangaluru GPS proxy.
+# Replace proxy.namma-radar.example with your real DNS domain.
+proxy.namma-radar.example {
+    encode gzip zstd
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Restrict exposed routes strictly to Mangaluru proxy endpoints.
+    @allowed path /api/proxy/mangaluru/health /api/proxy/mangaluru/mscl/vehicles /api/proxy/mangaluru/ksrtc/vehicles /api/proxy/mangaluru/chalo/vehicles
+    handle @allowed {
+        reverse_proxy 127.0.0.1:8787 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            transport http {
+                read_timeout 15s
+                write_timeout 15s
+            }
+        }
+    }
+
+    handle {
+        respond "Not Found" 404
+    }
+}

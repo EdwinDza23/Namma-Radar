@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { ArrowUpRight, LocateFixed, MapPin, RefreshCw, Search, TrainFront, X } from 'lucide-react'
+import { PlaceSearchBox } from '../../../components/PlaceSearchBox'
+import type { PlaceSearchLocationBias, PlaceSuggestion } from '../../../core/search/place-search'
+import { ArrowUpRight, MapPin, RefreshCw, X } from 'lucide-react'
 import { distanceMeters } from '../../../core/geo.ts'
 import {
-  getDuplicateStationNameIds,
   getInterchangeMetroStations,
   getLineStatusLabel,
   isLineVisible,
@@ -84,6 +85,9 @@ type Props = {
   onClearSelection: () => void
   onResetFilters: () => void
   onLocate: () => void
+  locationBias?: PlaceSearchLocationBias
+  onSelectPlace?: (suggestion: PlaceSuggestion) => void
+  onClearPlace?: () => void
   onRetryLoad: () => void
   onRetrySchedules: () => void
   onRetryFares: () => void
@@ -109,7 +113,7 @@ export function MetroSidebar({
   loading,
   error,
   query,
-  searchTab,
+  searchTab: _searchTab,
   showResults,
   selectedLineId,
   selectedDirection,
@@ -130,7 +134,7 @@ export function MetroSidebar({
   locationError,
   onDismissLocationError,
   onQueryChange,
-  onSearchTabChange,
+  onSearchTabChange: _onSearchTabChange,
   onShowResultsChange,
   onSelectLine,
   onSelectDirection,
@@ -153,6 +157,9 @@ export function MetroSidebar({
   onClearSelection,
   onResetFilters,
   onLocate,
+  locationBias,
+  onSelectPlace,
+  onClearPlace,
   onRetryLoad,
   onRetrySchedules,
   onRetryFares,
@@ -195,10 +202,6 @@ export function MetroSidebar({
     () => (network ? searchMetroStations(network, query, { journeyOnly: false, limit: 25 }) : []),
     [network, query],
   )
-  const duplicateStationIds = useMemo(
-    () => (network ? getDuplicateStationNameIds(network.stations) : new Set<string>()),
-    [network],
-  )
 
   const filteredLines = useMemo(
     () =>
@@ -227,121 +230,71 @@ export function MetroSidebar({
     [location, network],
   )
 
+  const metroLocalSuggestions = useMemo<PlaceSuggestion[]>(() => {
+    const q = query.trim()
+    if (!q) return []
+    const qLower = q.toLocaleLowerCase()
+    const items: PlaceSuggestion[] = []
+    for (const station of matchedStations.slice(0, 8)) {
+      const lineNames = station.lineIds.map((id) => linesById.get(id)?.name ?? id).join(' · ')
+      const firstColor = linesById.get(station.lineIds[0] ?? '')?.color
+      const nameLower = station.name.toLocaleLowerCase()
+      const rank = nameLower === qLower ? -26 : nameLower.startsWith(qLower) ? -16 : 4
+      items.push({
+        id: `local:metro_station:${station.id}`,
+        kind: 'metro_station',
+        source: 'local',
+        primaryText: station.name,
+        secondaryText: `${lineNames || 'Namma Metro'}${station.isInterchange ? ' · Interchange' : ''}`,
+        lat: station.lat,
+        lon: station.lon,
+        zoom: 16,
+        metroStationId: station.id,
+        color: firstColor,
+        inActiveCity: true,
+        rankScore: rank,
+      })
+    }
+    for (const line of matchedLines.slice(0, 4)) {
+      const nameLower = line.name.toLocaleLowerCase()
+      const rank = nameLower.startsWith(qLower) ? -14 : 10
+      items.push({
+        id: `local:metro_line:${line.id}`,
+        kind: 'metro_line',
+        source: 'local',
+        primaryText: line.name,
+        secondaryText: `${getLineStatusLabel(line.status)}${line.verifiedStationCount != null ? ` · ${line.verifiedStationCount} stations` : ''}`,
+        metroLineId: line.id,
+        badge: line.shortName,
+        color: line.color,
+        inActiveCity: true,
+        rankScore: rank,
+      })
+    }
+    return items
+  }, [linesById, matchedLines, matchedStations, query])
+
   return (
     <>
-      <div ref={searchWrapRef} className="search-wrap">
-        <Search className="search-icon" size={18} />
-        <input
-          aria-label="Search Namma Metro lines or stations"
-          placeholder="Search Metro line or station"
-          value={query}
-          onChange={(event) => {
-            onQueryChange(event.target.value)
-            onShowResultsChange(true)
-          }}
-          onFocus={() => onShowResultsChange(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') onShowResultsChange(false)
-            if (event.key === 'Enter') {
-              if (searchTab === 'lines' && matchedLines[0]) onSelectLine(matchedLines[0].id)
-              if (searchTab === 'stations' && matchedStations[0]) {
-                onSelectStation(matchedStations[0].id)
-              }
-            }
-          }}
-        />
-        {query && (
-          <button
-            className="search-clear"
-            onClick={() => onQueryChange('')}
-            aria-label="Clear Metro search"
-          >
-            <X size={15} />
-          </button>
-        )}
-        <button
-          className="locate-button"
-          onClick={onLocate}
-          title="Use my location"
-          aria-label="Use my location"
-        >
-          <LocateFixed size={17} />
-        </button>
-        {showResults && (
-          <div className="search-popover">
-            <div className="search-tabs">
-              <button
-                className={searchTab === 'lines' ? 'active' : ''}
-                onClick={() => onSearchTabChange('lines')}
-              >
-                <TrainFront size={14} /> Lines
-              </button>
-              <button
-                className={searchTab === 'stations' ? 'active' : ''}
-                onClick={() => onSearchTabChange('stations')}
-              >
-                <MapPin size={14} /> Stations
-              </button>
-            </div>
-            <div className="search-results">
-              {searchTab === 'lines'
-                ? matchedLines.map((line) => (
-                    <button
-                      key={line.id}
-                      className="result-row route-result"
-                      onClick={() => onSelectLine(line.id)}
-                    >
-                      <span
-                        className="metro-line-badge is-sm"
-                        style={{ backgroundColor: line.color, color: line.textColor || '#ffffff' }}
-                      >
-                        {line.shortName}
-                      </span>
-                      <span className="result-copy">
-                        <strong>{line.name}</strong>
-                        <small>
-                          {getLineStatusLabel(line.status)}
-                          {line.verifiedStationCount != null
-                            ? ` · ${line.verifiedStationCount} stations`
-                            : ''}
-                        </small>
-                      </span>
-                      <ArrowUpRight size={16} />
-                    </button>
-                  ))
-                : matchedStations.map((station) => (
-                    <button
-                      key={station.id}
-                      className="result-row stop-result"
-                      onClick={() => onSelectStation(station.id)}
-                    >
-                      <span className="stop-row-icon">
-                        <MapPin size={17} />
-                      </span>
-                      <span className="result-copy">
-                        <strong>
-                          {station.name}
-                          {station.isInterchange ? ' ⇄' : ''}
-                        </strong>
-                        <small>
-                          {station.lineIds.map((id) => linesById.get(id)?.name ?? id).join(' · ')}
-                          {duplicateStationIds.has(station.id) ? ` · ${station.id}` : ''}
-                          {!station.isJourneyEnabled ? ' · Unavailable' : ''}
-                        </small>
-                      </span>
-                      <ArrowUpRight size={16} />
-                    </button>
-                  ))}
-              {((searchTab === 'lines' && matchedLines.length === 0) ||
-                (searchTab === 'stations' && matchedStations.length === 0)) && (
-                <p className="empty-results">
-                  No {searchTab === 'lines' ? 'Metro lines' : 'Metro stations'} found for “{query}”.
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      <PlaceSearchBox
+        value={query}
+        onChange={onQueryChange}
+        onSelect={(suggestion) => {
+          if (onSelectPlace) {
+            onSelectPlace(suggestion)
+            return
+          }
+          if (suggestion.metroLineId) onSelectLine(suggestion.metroLineId)
+          else if (suggestion.metroStationId) onSelectStation(suggestion.metroStationId)
+        }}
+        onClear={onClearPlace}
+        onLocate={onLocate}
+        localSuggestions={metroLocalSuggestions}
+        locationBias={locationBias}
+        placeholder="Search place, metro line or station"
+        ariaLabel="Search places, Namma Metro lines, or stations"
+        transitTabLabel="Metro"
+      />
 
       <div className="feed-strip metro-feed-strip">
         <span className={`feed-indicator ${error ? 'offline' : network ? 'on' : 'pending'}`} />
