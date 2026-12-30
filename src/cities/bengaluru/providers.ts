@@ -35,7 +35,8 @@ export const BENGALURU_PROVIDERS: readonly DataProvider[] = [
     transport: 'polling',
     auth: { type: 'none' },
     pollIntervalMs: 20_000,
-    staleAfterMs: 240_000,
+    // Buses drive on by their timetable this long when the feed fails, marked as stale
+    staleAfterMs: 900_000,
     freshThresholdMs: 90_000,
     delayedThresholdMs: 180_000,
     timeoutMs: 12_000,

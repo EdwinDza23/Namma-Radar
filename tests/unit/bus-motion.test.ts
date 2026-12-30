@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { buildBusRun, placeInRun, secondInRun, waitInRun } from '../../src/features/bmtc/bus-run.ts'
 import { createBusMotionEngine, type BusMotionEngine } from '../../src/features/bmtc/bus-motion.ts'
 import {
   buildRoadPath,
@@ -121,7 +122,7 @@ describe('live bus motion', () => {
     assert.ok(Math.abs(engine.poseAt('KA-1', 84_000)!.bearing - 90) < 2)
   })
 
-  it('waits rather than reversing when a position lies behind the drawn bus', () => {
+  it('slows down rather than reversing or stopping when a position lies behind the drawn bus', () => {
     const engine = createBusMotionEngine({ roadOf: () => corner })
     engine.update([vehicle(0, 100, 0)], 0)
     engine.update([vehicle(0, 500, 0)], 20_000)
@@ -134,7 +135,8 @@ describe('live bus motion', () => {
       assert.ok(lat >= last - 1e-9, 'moved backwards')
       last = lat
     }
-    assert.ok(engine.poseAt('KA-1', 100_000)!.speedMps < 0.05)
+    const slowed = engine.poseAt('KA-1', 100_000)!
+    assert.ok(slowed.speedMps > 0.5 && slowed.speedMps < 4.5, `${slowed.speedMps} m/s`)
   })
 
   it('stays put when GPS wanders around a standing bus', () => {
@@ -167,6 +169,116 @@ describe('live bus motion', () => {
     const after = engine.poseAt('KA-1', 40_000)!
     assert.ok(Math.abs(before.lat - after.lat) < 1e-7 && Math.abs(before.lon - after.lon) < 1e-7)
     drive(engine, 40_000, 100_000)
+  })
+})
+
+describe('buses between live positions', () => {
+  const straight = buildRoadPath(
+    [0, 20_000].map((y) => {
+      const { lat, lon } = toLatLon(0, y)
+      return [lon, lat]
+    }),
+  )
+  /** A stop every 500 m, reached at 5 m/s and 10 m/s in turn. */
+  const stops = Array.from({ length: 41 }, (_, i) => i * 500)
+  const times = stops.map((_, i) => Math.floor(i / 2) * 150 + (i % 2) * 100)
+  const run = buildBusRun(times, stops, straight.length)!
+  const y = (engine: BusMotionEngine, now: number) => {
+    const pose = engine.poseAt('KA-1', now)!
+    return toMapPoint(pose.lat, pose.lon).y
+  }
+  const timed = (waitSec = 0) =>
+    createBusMotionEngine({ roadOf: () => straight, runOf: () => ({ run, waitSec }) })
+
+  it('drives on by the timetable while the feed repeats an old position', () => {
+    const engine = timed()
+    for (let now = 0; now <= 300_000; now += 20_000) engine.update([vehicle(0, 1_000, 0)], now)
+    for (let now = 1_000; now <= 300_000; now += 1_000)
+      assert.ok(engine.poseAt('KA-1', now)!.speedMps > 2, `stopped at ${now}`)
+    drive(engine, 0, 300_000)
+    // Two rounds of the timetable, 150 s for 1 km each
+    assert.ok(Math.abs(y(engine, 300_000) - 3_000) < 5)
+    assert.equal(engine.poseAt('KA-1', 300_000)!.movesBy, 'timetable')
+    assert.equal(engine.poseAt('KA-1', 300_000)!.sinceFixMs, 300_000)
+  })
+
+  it('is corrected by a new position without a jump, a stop or a turn back', () => {
+    for (const reported of [1_300, 1_700, 2_300]) {
+      const engine = timed()
+      engine.update([vehicle(0, 1_000, 0)], 0)
+      engine.update([vehicle(0, reported, 0)], 120_000)
+      drive(engine, 118_000, 400_000)
+      for (let now = 120_000; now <= 400_000; now += 1_000)
+        assert.ok(engine.poseAt('KA-1', now)!.speedMps > 0.5, `stopped at ${now}`)
+      const expected = placeInRun(run, secondInRun(run, reported) + 280).along
+      assert.ok(Math.abs(y(engine, 400_000) - expected) < 5, `${reported} m`)
+    }
+  })
+
+  it('keeps a typical pace without a timetable and stops when nothing is heard for long', () => {
+    const engine = createBusMotionEngine({ roadOf: () => straight })
+    engine.update([vehicle(0, 1_000, 0)], 0)
+    assert.equal(engine.poseAt('KA-1', 60_000)!.movesBy, 'pace')
+    assert.ok(Math.abs(y(engine, 600_000) - 1_000 - 600 * 4.5) < 5)
+    assert.ok(engine.poseAt('KA-1', 1_100_000)!.speedMps < 0.05)
+    drive(engine, 890_000, 1_000_000)
+  })
+
+  it('waits at its first stop until the scheduled departure', () => {
+    const engine = timed(90)
+    engine.update([vehicle(0, 0, 0)], 0)
+    assert.ok(y(engine, 88_000) < 1)
+    assert.ok(y(engine, 150_000) > 100)
+  })
+
+  it('gets onto its road from far beside it instead of stopping there', () => {
+    let loaded = false
+    const engine = createBusMotionEngine({ roadOf: () => (loaded ? straight : undefined) })
+    engine.update([vehicle(200, 1_000, 0)], 0)
+    loaded = true
+    engine.update([vehicle(0, 1_050, 0)], 60_000)
+    drive(engine, 60_000, 200_000)
+    const pose = engine.poseAt('KA-1', 200_000)!
+    const at = toMapPoint(pose.lat, pose.lon)
+    assert.ok(Math.abs(at.x) < 1, `${at.x} m beside the road`)
+    // It goes on at the pace between its two positions, 206 m in 66 s
+    assert.ok(Math.abs(at.y - 1_050 - 140 * (206 / 66)) < 5, `${at.y} m`)
+  })
+
+  it('takes over the timetable when it loads after the road', () => {
+    let loaded = false
+    const engine = createBusMotionEngine({
+      roadOf: () => straight,
+      runOf: () => (loaded ? { run, waitSec: 0 } : undefined),
+    })
+    engine.update([vehicle(0, 1_000, 0)], 0)
+    drive(engine, 0, 30_000)
+    loaded = true
+    engine.replan(30_000)
+    drive(engine, 29_000, 90_000)
+    assert.equal(engine.poseAt('KA-1', 90_000)!.movesBy, 'timetable')
+  })
+
+  it('makes a smooth run out of times in whole minutes', () => {
+    // Two stops in the same minute, and one leg with ten minutes to spare
+    const rough = buildBusRun(
+      [0, 60, 60, 120, 720, 780],
+      [100, 400, 700, 900, 1_300, 1_700],
+      2_000,
+    )!
+    let last = placeInRun(rough, rough.seconds[0]!).along
+    for (let second = rough.seconds[0]!; second < rough.seconds.at(-1)!; second++) {
+      const { along, speed } = placeInRun(rough, second)
+      assert.ok(along >= last && speed > 0 && speed < 21)
+      last = along
+    }
+    assert.equal(rough.along[0], 0)
+    assert.equal(rough.along.at(-1), 2_000)
+    assert.ok(Math.abs(placeInRun(rough, secondInRun(rough, 1_234)).along - 1_234) < 0.1)
+    const waiting = waitInRun(rough, 300, 60)
+    assert.equal(placeInRun(waiting, 330).speed, 0)
+    assert.ok(Math.abs(secondInRun(waiting, placeInRun(rough, 300).along) - 300) < 0.1)
+    assert.equal(buildBusRun([60, 60], [0, 500], 500), undefined)
   })
 })
 

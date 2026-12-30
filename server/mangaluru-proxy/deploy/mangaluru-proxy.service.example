@@ -1,0 +1,26 @@
+[Unit]
+Description=Namma Radar Mangaluru GPS Backend Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nammaradar
+Group=nammaradar
+WorkingDirectory=/opt/namma-radar
+EnvironmentFile=/etc/namma-radar/mangaluru-proxy.env
+ExecStart=/usr/bin/node server/mangaluru-proxy/index.ts
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/namma-radar
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -112,6 +112,7 @@ export function getDatasetPath<K extends keyof CityDatasetPaths>(
       dataset === 'busStops' ||
       dataset === 'busShapes' ||
       dataset === 'busPatternsBase' ||
+      dataset === 'busTimetableBase' ||
       dataset === 'busManifest' ||
       dataset === 'busSchedules') &&
     city.availability.busStatic !== 'ready'

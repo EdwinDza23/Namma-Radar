@@ -60,6 +60,7 @@ export function followLiveBuses(options: {
   const { load, roads } = options
   const motion = createBusMotionEngine({
     roadOf: (...bus) => roads().roadOf(...bus),
+    runOf: (...bus) => roads().runOf(...bus),
     budgetMs: 2,
   })
   const controller = new AbortController()

@@ -23,11 +23,14 @@ import {
 import { formatEtaLabel } from '../../../core/transit/eta-engine.ts'
 import { ago, formatIstTime } from '../../../core/time'
 import { formatDistanceLabel } from '../bmtc-helpers'
+import type { BusPose } from '../bus-motion'
 
 type Props = {
   vehicle: Vehicle
   route?: Route
   progress?: BusTripProgress
+  /** How the drawn bus moves; the feed repeats old positions, so it is often an estimate. */
+  drawn?: Pick<BusPose, 'movesBy' | 'sinceFixMs'>
   clockMs: number
   isFollowing: boolean
   isLoadingRoute: boolean
@@ -42,6 +45,9 @@ type Props = {
   onOpenStop: (stop: Stop) => void
 }
 
+/** The feed brings new positions about every two minutes; a fresh one needs no remark. */
+const ESTIMATED_AFTER_SEC = 45
+
 function compassLabel(degrees: number | undefined): string {
   if (degrees === undefined || !Number.isFinite(degrees)) return '—'
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const
@@ -53,6 +59,7 @@ export function BusDetailsPanel({
   vehicle,
   route,
   progress,
+  drawn,
   clockMs,
   isFollowing,
   isLoadingRoute,
@@ -99,6 +106,7 @@ export function BusDetailsPanel({
   const occupancyLabel = formatOccupancyStatus(vehicle.occupancyStatus)
   const stopStatusLabel = formatVehicleStopStatus(vehicle.vehicleStatus)
   const nextEta = progress?.nextStopEta
+  const sinceFixSec = (drawn?.sinceFixMs ?? 0) / 1000
 
   return (
     <section
@@ -167,6 +175,17 @@ export function BusDetailsPanel({
         <div className="bus-advisory is-warn" role="status">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>Vehicle appears off the matched route shape (possible diversion or depot trip).</span>
+        </div>
+      )}
+      {drawn?.movesBy && freshness !== 'stale' && sinceFixSec >= ESTIMATED_AFTER_SEC && (
+        <div className="bus-advisory" role="note">
+          <Clock3 size={14} aria-hidden="true" />
+          <span>
+            {drawn.movesBy === 'timetable'
+              ? 'Position estimated from the BMTC timetable'
+              : 'Position estimated from a typical bus speed'}{' '}
+            until the next GPS position arrives.
+          </span>
         </div>
       )}
       {freshness === 'stale' && (
@@ -419,8 +438,9 @@ export function BusDetailsPanel({
       </div>
 
       <p className="bus-honesty-note">
-        Positions from {displayAttribution} are smoothly interpolated along matched route shapes
-        between updates without indefinite extrapolation.{' '}
+        {(progress?.geometrySource ?? nextEta?.geometrySource) === 'stop_sequence'
+          ? `Verified road-snapped route geometry is not yet available. Positions from ${displayAttribution} use stop-sequence interpolation rather than road-snapped tracking, without indefinite extrapolation.`
+          : `Positions from ${displayAttribution} are smoothly interpolated along matched route shapes between updates without indefinite extrapolation.`}{' '}
         {nextEta?.basis ?? 'ETAs are shown only when fresh position, route geometry, and speed allow.'}
       </p>
     </section>

@@ -42,6 +42,7 @@ export const BENGALURU_CITY: City = {
     busStops: '/data/bus/stops.json',
     busShapes: '/data/shapes.json',
     busPatternsBase: '/data/patterns',
+    busTimetableBase: '/data/timetable',
     metroNetwork: '/data/metro/network.json',
     metroShapes: '/data/metro/shapes.json',
     metroSchedules: '/data/metro/schedules.json',

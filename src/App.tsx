@@ -31,7 +31,6 @@ import {
   RefreshCw,
   RotateCcw,
   Route as RouteIcon,
-  Search,
   SlidersHorizontal,
   Sun,
   TrainFront,
@@ -108,6 +107,7 @@ import {
   loadMetroPlannedNetwork,
   loadMetroSchedules,
   loadMetroShapes,
+  searchMetroStations,
 } from './features/metro/metro-network'
 import type { MetroInfrastructureSnapshot } from './features/metro/metro-infrastructure.types'
 import {
@@ -162,6 +162,12 @@ import { EventControls } from './events/shared/event-controls'
 import { getEventButtonSelector, useEventStudio } from './events/shared/use-event-studio'
 import { EventsAdminErrorBoundary } from './events/admin/components/EventsAdminErrorBoundary'
 import { decodePolyline } from './core/polyline'
+import { PlaceSearchBox } from './components/PlaceSearchBox'
+import type {
+  PlaceSearchLocationBias,
+  PlaceSuggestion,
+  SelectedPlaceMarker,
+} from './core/search/place-search'
 import type { MapBounds } from './MapCanvas'
 import { Button } from './components/ui/button'
 import {
@@ -301,21 +307,6 @@ function RouteRowPlaceholder() {
 function stopPlaceDetail(place: StopPlace): string {
   const routes = `${place.routes.length} ${place.routes.length === 1 ? 'route' : 'routes'}`
   return place.near ? `${routes} · near ${place.near}` : routes
-}
-
-function StopRow({ stop, onClick }: { stop: StopPlace; onClick: () => void }) {
-  return (
-    <button className="result-row stop-result" onClick={onClick}>
-      <span className="stop-row-icon">
-        <MapPin size={17} />
-      </span>
-      <span className="result-copy">
-        <strong>{stop.name}</strong>
-        <small>{stopPlaceDetail(stop)}</small>
-      </span>
-      <ArrowUpRight size={16} />
-    </button>
-  )
 }
 
 function formatWalk(meters: number): string {
@@ -665,7 +656,7 @@ function App() {
   const [healthPopoverOpen, setHealthPopoverOpen] = useState(false)
   const requestRef = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
-  const [searchMode, setSearchMode] = useState<'routes' | 'stops'>('routes')
+  const [selectedPlace, setSelectedPlace] = useState<SelectedPlaceMarker | undefined>(undefined)
   const [selectedRouteId, setSelectedRouteId] = useState('')
   const [selectedPatternId, setSelectedPatternId] = useState('')
   const [selectedStopId, setSelectedStopId] = useState('')
@@ -1846,6 +1837,97 @@ function App() {
   )
   const matchedStops = useMemo(() => filterBmtcStops(stopPlaces, query), [query, stopPlaces])
 
+  const placeSearchBias = useMemo<PlaceSearchLocationBias>(
+    () => ({
+      lat: city.map.center.lat,
+      lon: city.map.center.lon,
+      cityName: city.name,
+      stateName: city.state,
+      countryCode: city.country,
+    }),
+    [city.country, city.map.center.lat, city.map.center.lon, city.name, city.state],
+  )
+
+  const bmtcLocalSuggestions = useMemo<PlaceSuggestion[]>(() => {
+    const q = query.trim()
+    if (!q) return []
+    const items: PlaceSuggestion[] = []
+    for (const stop of matchedStops.slice(0, 6)) {
+      const stopNameLower = stop.name.toLocaleLowerCase()
+      const qLower = q.toLocaleLowerCase()
+      const rank = stopNameLower === qLower ? -24 : stopNameLower.startsWith(qLower) ? -14 : 6
+      items.push({
+        id: `local:bus_stop:${stop.id}`,
+        kind: 'bus_stop',
+        source: 'local',
+        primaryText: stop.name,
+        secondaryText: `${stop.routes.length} ${busLabel} route${stop.routes.length === 1 ? '' : 's'} · ${city.name}`,
+        lat: stop.lat,
+        lon: stop.lon,
+        zoom: 15.5,
+        stopId: stop.id,
+        inActiveCity: true,
+        rankScore: rank,
+      })
+    }
+    if (metroNetwork) {
+      const stations = searchMetroStations(metroNetwork, q, { journeyOnly: false, limit: 4 })
+      const linesById = new Map(metroNetwork.lines.map((l) => [l.id, l]))
+      for (const station of stations) {
+        const lineNames = station.lineIds
+          .map((id) => linesById.get(id)?.name ?? id)
+          .join(' · ')
+        const firstColor = linesById.get(station.lineIds[0] ?? '')?.color
+        const nameLower = station.name.toLocaleLowerCase()
+        const qLower = q.toLocaleLowerCase()
+        const rank = nameLower === qLower ? -26 : nameLower.startsWith(qLower) ? -16 : 4
+        items.push({
+          id: `local:metro_station:${station.id}`,
+          kind: 'metro_station',
+          source: 'local',
+          primaryText: station.name,
+          secondaryText: `${lineNames || 'Namma Metro'} · ${city.name}`,
+          lat: station.lat,
+          lon: station.lon,
+          zoom: 16,
+          metroStationId: station.id,
+          color: firstColor,
+          inActiveCity: true,
+          rankScore: rank,
+        })
+      }
+    }
+    for (const route of matchedRoutes.slice(0, 5)) {
+      const numLower = route.number.toLocaleLowerCase()
+      const qLower = q.toLocaleLowerCase()
+      const isRouteMatch = numLower === qLower ? -30 : numLower.startsWith(qLower) ? -18 : 12
+      const liveCount = feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined
+      items.push({
+        id: `local:bus_route:${route.id}`,
+        kind: 'bus_route',
+        source: 'local',
+        primaryText: route.number,
+        secondaryText: route.name || routeRowSubtitle,
+        routeId: route.id,
+        badge: busLabel,
+        meta: liveCount !== undefined && liveCount > 0 ? `${liveCount} live` : undefined,
+        inActiveCity: true,
+        rankScore: isRouteMatch,
+      })
+    }
+    return items
+  }, [
+    busLabel,
+    city.name,
+    feedTimestamp,
+    liveBusCounts,
+    matchedRoutes,
+    matchedStops,
+    metroNetwork,
+    query,
+    routeRowSubtitle,
+  ])
+
   const originSuggestions = useMemo(() => {
     if (!originQuery.trim() || originStopId) return []
     return filterBmtcStops(stopPlaces, originQuery, 10)
@@ -1863,6 +1945,7 @@ function App() {
     setFollowVehicleId('')
     setPickTarget('')
     setSelectedJourneyKey('')
+    setSelectedPlace(undefined)
     setQuery('')
     setShowResults(false)
   }, [])
@@ -1874,9 +1957,15 @@ function App() {
     setSelectedVehicleId('')
     setFollowVehicleId('')
     setPickTarget('')
+    setSelectedPlace(undefined)
     setQuery('')
     setShowResults(false)
   }, [])
+
+  // Clear searched place pin when switching cities
+  useEffect(() => {
+    setSelectedPlace(undefined)
+  }, [cityId])
 
   const clearMetroSelection = useCallback(() => {
     setSelectedMetroLineId('')
@@ -3168,6 +3257,8 @@ function App() {
           multiCityJourneyFocusCount={ujpFocusCount}
           christmasMode={christmasMode}
           activeEvent={eventStudio.activeMapEvent}
+          selectedPlace={selectedPlace}
+          onClearSelectedPlace={() => setSelectedPlace(undefined)}
         />
       </Suspense>
       </AppErrorBoundary>
@@ -3487,6 +3578,33 @@ function App() {
             onClearSelection={clearMetroSelection}
             onResetFilters={() => setMetroFilters(DEFAULT_METRO_FILTERS)}
             onLocate={locate}
+            locationBias={placeSearchBias}
+            onSelectPlace={(suggestion) => {
+              if (suggestion.metroLineId) {
+                setSelectedPlace(undefined)
+                openMetroLine(suggestion.metroLineId)
+                return
+              }
+              if (suggestion.metroStationId) {
+                setSelectedPlace(undefined)
+                openMetroStation(suggestion.metroStationId)
+                return
+              }
+              if (suggestion.lat !== undefined && suggestion.lon !== undefined) {
+                setSelectedMetroLineId('')
+                setSelectedMetroStationId('')
+                setSelectedPlace({
+                  id: `${suggestion.id}:${Date.now()}`,
+                  name: suggestion.primaryText,
+                  subtitle: suggestion.secondaryText,
+                  lat: suggestion.lat,
+                  lon: suggestion.lon,
+                  zoom: suggestion.zoom ?? 14.5,
+                  kind: suggestion.kind,
+                })
+              }
+            }}
+            onClearPlace={() => setSelectedPlace(undefined)}
             onRetryLoad={() => setMetroRetryCount((count) => count + 1)}
             onRetrySchedules={() => setMetroSchedulesRetryCount((count) => count + 1)}
             onRetryFares={() => {
@@ -3507,92 +3625,63 @@ function App() {
           </AppErrorBoundary>
         ) : (
           <>
-            <div ref={bmtcSearchWrapRef} className="search-wrap">
-              <Search className="search-icon" size={18} />
-              <input
-                ref={bmtcSearchInputRef}
-                aria-label={`Search ${busLabel} bus routes or stops`}
-                placeholder="Search bus number or stop"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value)
-                  setShowResults(true)
-                }}
-                onFocus={() => setShowResults(true)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setShowResults(false)
-                  if (event.key === 'Enter') {
-                    const firstRoute = matchedRoutes[0]
-                    if (searchMode === 'routes' && firstRoute) openRoute(firstRoute)
-                    if (searchMode === 'stops' && matchedStops[0]) openStop(matchedStops[0])
+            <PlaceSearchBox
+              inputRef={bmtcSearchInputRef}
+              value={query}
+              onChange={setQuery}
+              onSelect={(suggestion) => {
+                if (suggestion.routeId) {
+                  const route = routeMap.get(suggestion.routeId)
+                  if (route) {
+                    setSelectedPlace(undefined)
+                    openRoute(route)
+                    return
                   }
-                }}
-              />
-              {query && (
-                <button
-                  className="search-clear"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                >
-                  <X size={15} />
-                </button>
-              )}
-              <button
-                className="locate-button"
-                onClick={locate}
-                title="Use my location"
-                aria-label="Use my location"
-              >
-                <LocateFixed size={17} />
-              </button>
-              {showResults && (
-                <div className="search-popover">
-                  <div className="search-tabs">
-                    <button
-                      className={searchMode === 'routes' ? 'active' : ''}
-                      onClick={() => setSearchMode('routes')}
-                    >
-                      <BusFront size={14} /> Bus number
-                    </button>
-                    <button
-                      className={searchMode === 'stops' ? 'active' : ''}
-                      onClick={() => setSearchMode('stops')}
-                    >
-                      <MapPin size={14} /> Stops
-                    </button>
-                  </div>
-                  <div className="search-results">
-                    {searchMode === 'routes'
-                      ? matchedRoutes.map((route) => (
-                          <RouteRow
-                            key={route.id}
-                            route={route}
-                            defaultSubtitle={routeRowSubtitle}
-                            liveCount={
-                              feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined
-                            }
-                            onClick={() => openRoute(route)}
-                          />
-                        ))
-                      : matchedStops.map((stop) => (
-                          <StopRow key={stop.id} stop={stop} onClick={() => openStop(stop)} />
-                        ))}
-                    {((searchMode === 'routes' && matchedRoutes.length === 0) ||
-                      (searchMode === 'stops' && matchedStops.length === 0)) && (
-                      <p className="empty-results">
-                        {searchMode === 'routes'
-                          ? busRoutes
-                            ? `No bus number found for “${query}”.`
-                            : 'Loading routes…'
-                          : busStops
-                            ? `No stops found for “${query}”.`
-                            : 'Loading stops…'}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+                }
+                if (suggestion.stopId) {
+                  const stop = stopPlaces.find((s) => s.id === suggestion.stopId)
+                  if (stop) {
+                    setSelectedPlace(undefined)
+                    openStop(stop)
+                    return
+                  }
+                }
+                if (suggestion.metroLineId) {
+                  setSelectedPlace(undefined)
+                  switchTransportMode('metro')
+                  openMetroLine(suggestion.metroLineId)
+                  return
+                }
+                if (suggestion.metroStationId) {
+                  setSelectedPlace(undefined)
+                  switchTransportMode('metro')
+                  openMetroStation(suggestion.metroStationId)
+                  return
+                }
+                if (suggestion.lat !== undefined && suggestion.lon !== undefined) {
+                  setSelectedRouteId('')
+                  setSelectedPatternId('')
+                  setSelectedStopId('')
+                  setSelectedVehicleId('')
+                  setSelectedPlace({
+                    id: `${suggestion.id}:${Date.now()}`,
+                    name: suggestion.primaryText,
+                    subtitle: suggestion.secondaryText,
+                    lat: suggestion.lat,
+                    lon: suggestion.lon,
+                    zoom: suggestion.zoom ?? 14.5,
+                    kind: suggestion.kind,
+                  })
+                }
+              }}
+              onClear={() => setSelectedPlace(undefined)}
+              onLocate={locate}
+              localSuggestions={bmtcLocalSuggestions}
+              locationBias={placeSearchBias}
+              placeholder="Search place, area, bus or stop"
+              ariaLabel={`Search places, localities, ${busLabel} bus routes, or stops`}
+              transitTabLabel={busLabel}
+            />
 
             <div className="feed-strip">
               <span
@@ -3681,6 +3770,7 @@ function App() {
                     vehicle={selectedVehicle}
                     route={routeMap.get(selectedVehicle.routeId)}
                     progress={selectedBusProgress}
+                    drawn={liveSelectedPose}
                     clockMs={clock}
                     isFollowing={followVehicleId === getVehicleKey(selectedVehicle)}
                     isLoadingRoute={loadingShapes}
@@ -4261,7 +4351,6 @@ function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSearchMode('routes')
                         setShowResults(true)
                         window.requestAnimationFrame(() => bmtcSearchInputRef.current?.focus())
                       }}
@@ -4276,7 +4365,6 @@ function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSearchMode('stops')
                         setShowResults(true)
                         window.requestAnimationFrame(() => bmtcSearchInputRef.current?.focus())
                       }}

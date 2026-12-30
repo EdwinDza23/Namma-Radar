@@ -4,13 +4,15 @@
 
 The bundled routes, stop points, stop sequences, and route shapes are derived from the Bengaluru feed maintained in [reclaimchennai/India_GTFS](https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka/bengaluru). That feed lists an ODbL 1.0 licence and cites [Vonter/bmtc-gtfs](https://github.com/Vonter/bmtc-gtfs) together with additional routes available in the Namma BMTC app. Keep the attribution and ODbL terms with redistributed derived database contents.
 
+`public/data/timetable/` holds the stop times of the same feed (version 2026-11-09), built by `scripts/import_bus_timetable.py`: for each road shape the seconds between stops, and the departure of each trip. The times are planned ones; traffic is not in them.
+
 The feed snapshot used to create this project lists 5,359 routes, 10,165 stops, and 76,675 trips. These counts describe the downloaded snapshot; they are not a service guarantee. The source maintainers note that routes and timings can be incomplete or inaccurate.
 
 ## Live positions
 
 Vehicle positions are fetched from the community GTFS-Realtime endpoint at `https://maps.reclaim.city/bengaluru/rt/vehicle_positions.pb`. This is not a BMTC-operated endpoint. Feed timestamps and report age are displayed so a visitor can see when the data was refreshed.
 
-The map refreshes the feed every 20 seconds while the tab is visible. In a six-minute sample, a moving bus got a new GPS position about every 66 seconds (median). Between positions, the map draws each bus driving along its route's road to its latest reported position, so a drawn bus can trail the real one by about a minute. Its in-between position and the "km/h est." speed are estimates, not additional BMTC GPS fixes. In the 3D ride, the street, traffic, trees, and bus details are illustrative. The map groups stop points at city scale and reveals individual stop names as you zoom in.
+The map refreshes the feed every 20 seconds while the tab is visible. In a ten-minute sample on the evening of 30 December 2026, the feed repeated old GPS positions and brought new ones for most buses only every 120 seconds. From its last position, a bus on a known road is drawn driving on by the timetable of its trip, or at a typical pace when its trip has no timetable, and a new position corrects it smoothly. In that sample the drawn bus was 339 m (median) from the next reported position; one drawn standing would have been 534 m away. A bus without a new position stops after 15 minutes. Until its scheduled departure it waits at its first stop. Its in-between position and the "km/h est." speed are estimates, not additional BMTC GPS fixes. In the 3D ride, the street, traffic, trees, and bus details are illustrative. The map groups stop points at city scale and reveals individual stop names as you zoom in.
 
 ## BMTC 2.0 and community alternatives
 
