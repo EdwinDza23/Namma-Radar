@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
-import { metroSearch, openBusRoute, openBusStop } from './helpers/place-search.mjs'
+import { busSearch, metroSearch, openBusRoute, openBusStop } from './helpers/place-search.mjs'
 
 function encodeVarint(value) {
   const bytes = []
@@ -272,10 +272,10 @@ try {
   assert.ok(/unavailable|static|no live GPS/i.test(sidebarLandingText))
   record('MGL static-only & live GPS unavailable notice', true, 'Live tracking unavailable disclosure visible')
 
-  // Verify 177 routes / 148 stops disclosure in Mangaluru sidebar
+  // Verify 177 routes / 150 stops disclosure in Mangaluru sidebar
   const sidebarText = await page.locator('#transit-sidebar').innerText()
-  assert.ok(sidebarText.includes('177') && sidebarText.includes('148'), 'Expected 177 routes and 148 stops counts in sidebar')
-  record('MGL dataset counts visible (177 routes / 148 stops)', true)
+  assert.ok(sidebarText.includes('177') && sidebarText.includes('150'), 'Expected 177 routes and 150 stops counts in sidebar')
+  record('MGL dataset counts visible (177 routes / 150 stops)', true)
 
   // Verify operator filter chip & route list on Mangaluru
   const opChips = page.locator('.operator-filter-chips button')
@@ -311,6 +311,75 @@ try {
   const mglJourneyText = await page.locator('.ujp-details').innerText()
   assert.ok(/Unavailable|unavailable/i.test(mglJourneyText), 'Mangaluru fare must remain unavailable')
   record('MGL bus-only journey planning & unavailable fare/timetable', true, 'Surathkal → State Bank')
+
+  // ------------------------------------------------------------------
+  // 4b. Mangaluru: refresh, search isolation and tracking health
+  // ------------------------------------------------------------------
+  const cityDataRequests = []
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/data/')) cityDataRequests.push(pathname)
+  })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.getByText('177 routes · 150 stops').waitFor({ state: 'visible' })
+  assert.ok(page.url().includes('city=mangaluru'))
+  record('MGL city survives a refresh', true, page.url().replace(url, ''))
+
+  await openBusRoute(page, '1A', 'Private Bus')
+  await page.getByText('PRIVATE BUS ROUTE').waitFor({ state: 'visible' })
+  const mglRouteText = await page.locator('#transit-sidebar').innerText()
+  assert.ok(/Live GPS unavailable/i.test(mglRouteText) && !/BMTC|Bengaluru/.test(mglRouteText))
+  record('MGL route details name no other city and show GPS as unavailable', true, 'Route 1A')
+  await page.getByRole('button', { name: /Explore/ }).click()
+
+  // The Bengaluru route opened in step 1 must not be offered here
+  await busSearch(page).click()
+  await page.getByRole('tab', { name: 'All', exact: true }).click()
+  await page.getByText('Recent searches').waitFor({ state: 'visible' })
+  assert.deepEqual(await page.locator('.ps-primary').allInnerTexts(), ['1A'])
+  await busSearch(page).press('Escape')
+  record('MGL recent searches hold no Bengaluru entries', true)
+
+  await page.getByRole('button', { name: 'View tracking health and freshness metrics' }).click()
+  const mglHealth = await page.locator('.provider-health-popover').innerText()
+  assert.ok(/No authorized live GPS provider is configured for Mangaluru/.test(mglHealth))
+  await page.keyboard.press('Escape')
+  record('MGL tracking health reports no provider', true)
+
+  assert.ok(cityDataRequests.length > 0)
+  const foreign = cityDataRequests.filter((path) => !path.startsWith('/data/cities/mangaluru/'))
+  assert.deepEqual(foreign, [], 'Mangaluru must only load its own datasets')
+  record('MGL loads only Mangaluru datasets', true, `${cityDataRequests.length} files`)
+
+  // ------------------------------------------------------------------
+  // 4c. Mysuru: listed, not selectable until it has data
+  // ------------------------------------------------------------------
+  await page.locator('.city-switcher-trigger').click()
+  const mysuru = page.locator('.city-switcher-option', { hasText: 'Mysuru' })
+  assert.ok(await mysuru.isDisabled())
+  assert.ok((await mysuru.innerText()).includes('Coming soon'))
+  await page.keyboard.press('Escape')
+  record('MYS is listed as coming soon and cannot be selected', true)
+
+  activeCityExpect = 'bengaluru'
+  await page.goto(`${url}/?city=mysuru`, { waitUntil: 'domcontentloaded' })
+  const fallback = page.locator('.city-fallback-banner')
+  await fallback.waitFor({ state: 'visible' })
+  assert.ok((await fallback.innerText()).includes('mysuru'))
+  assert.ok(!page.url().includes('mysuru'))
+  record('MYS direct link explains itself and opens Bengaluru', true)
+
+  // Back and forward between cities
+  await selectCity(page, 'Mangaluru')
+  activeCityExpect = 'mangaluru'
+  await page.getByText('177 routes · 150 stops').waitFor({ state: 'visible' })
+  activeCityExpect = 'bengaluru'
+  await page.goBack()
+  await page.waitForFunction(() => document.title.includes('Bengaluru'))
+  await page.goForward()
+  await page.waitForFunction(() => document.title.includes('Mangaluru'))
+  activeCityExpect = 'mangaluru'
+  record('Browser back and forward switch the city', true)
 
   // ------------------------------------------------------------------
   // 5. Cross-city Switch Back: Mangaluru -> Bengaluru

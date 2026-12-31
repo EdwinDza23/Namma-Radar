@@ -14,7 +14,7 @@ export const MYSURU_CITY: City = {
   enabledModes: ['bus'],
   status: 'planned',
   branding: {
-    appName: 'Namma Radar',
+    appName: 'NammaRadar',
     cityTag: 'MYSURU',
     tagline: 'Your City. Your Movement.',
     description: 'Mysuru city bus support is planned for a future release.',

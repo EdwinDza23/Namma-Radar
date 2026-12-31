@@ -102,7 +102,7 @@ function makeSyntheticCity(id: string, modes: ('bus' | 'metro' | 'brts')[] = ['b
     enabledModes: modes,
     status: 'active',
     branding: {
-      appName: 'Namma Radar',
+      appName: 'NammaRadar',
       cityTag: id.toUpperCase(),
       tagline: 'Test',
       description: 'Test city',
@@ -628,7 +628,7 @@ describe('Phase 7: Unified multi-city journey planner engine', () => {
 })
 
 describe('Phase 7: Real Mangaluru & Bengaluru dataset integration', () => {
-  it('plans valid static-only bus journeys across the real Mangaluru 177-route / 148-stop network', async () => {
+  it('plans valid static-only bus journeys across the real Mangaluru 177-route / 150-stop network', async () => {
     const mlrDir = new URL('../../public/data/cities/mangaluru/bus/', import.meta.url)
     const routesPacked = JSON.parse(readFileSync(new URL('routes.json', mlrDir), 'utf8')) as PackedBusRoutes
     const stopsPacked = JSON.parse(readFileSync(new URL('stops.json', mlrDir), 'utf8')) as PackedBusStops
@@ -654,7 +654,7 @@ describe('Phase 7: Real Mangaluru & Bengaluru dataset integration', () => {
 
     assert.equal(graph.stats.cityId, 'mangaluru')
     assert.equal(graph.stats.routeCount, 177)
-    assert.equal(graph.stats.nodeCount, 148)
+    assert.equal(graph.stats.nodeCount, 150)
     assert.equal(graph.hasRoadShapes, false)
     assert.equal(graph.scheduleModes.size, 0)
     assert.equal(graph.unmappedStopNames.length, 98)

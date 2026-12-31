@@ -168,6 +168,12 @@ type Props = {
   routes: Route[]
   stops: Stop[]
   vehicles: Vehicle[]
+  /** Optional synchronous evaluator for timetable-estimated buses (non-live GPS). */
+  timetableEstimator?: {
+    sampleAt: (nowMs: number) => Vehicle[]
+    sampleOne?: (vehicleKey: string, nowMs: number) => BusPose | undefined
+    filterVehicle?: (vehicle: Vehicle) => boolean
+  }
   line?: [number, number][]
   /** Buses on this route stand out and are never folded into a cluster. */
   highlightRouteId?: string
@@ -673,9 +679,19 @@ function withAppLayers(
         source: 'route-vehicles',
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 12, 15, 20, 18, 27],
-          'circle-color': isDark ? '#2cc898' : '#127a5d',
+          'circle-color': [
+            'case',
+            ['boolean', ['get', 'isEstimated'], false],
+            isDark ? '#f59e0b' : '#d97706',
+            isDark ? '#2cc898' : '#127a5d',
+          ],
           'circle-opacity': 0.22,
-          'circle-stroke-color': isDark ? '#2cc898' : '#127a5d',
+          'circle-stroke-color': [
+            'case',
+            ['boolean', ['get', 'isEstimated'], false],
+            isDark ? '#f59e0b' : '#d97706',
+            isDark ? '#2cc898' : '#127a5d',
+          ],
           'circle-stroke-width': 1.8,
         },
       },
@@ -865,6 +881,8 @@ function fadeOtherBuses(map: MapInstance, faded: boolean) {
     'case',
     ['boolean', ['get', 'isStale'], false],
     faded ? 0.18 : 0.48,
+    ['boolean', ['get', 'isEstimated'], false],
+    faded ? 0.28 : 0.9,
     faded ? 0.3 : 1,
   ]
   if (map.getLayer('vehicle-icons')) {
@@ -918,6 +936,7 @@ export function MapCanvas({
   routes,
   stops,
   vehicles,
+  timetableEstimator,
   line,
   highlightRouteId = '',
   focusedStop,
@@ -998,6 +1017,7 @@ export function MapCanvas({
   const lastFleetHiddenRef = useRef(false)
   const followPausedByPanRef = useRef(false)
   const vehiclesRef = useRef(vehicles)
+  const timetableEstimatorRef = useRef(timetableEstimator)
   const syncVehiclesRef = useRef<(() => void) | null>(null)
   const highlightedShownRef = useRef(false)
   const trackedVehicleIdRef = useRef(ride?.vehicleId ?? followVehicleId)
@@ -1191,6 +1211,7 @@ export function MapCanvas({
   metroFollowTrainRef.current = metro?.followTrainId ?? ''
   metroFleetRecordsRef.current = metro?.fleetTrains ?? []
   vehiclesRef.current = vehicles
+  timetableEstimatorRef.current = timetableEstimator
   rideRef.current = ride
   trackedVehicleIdRef.current = ride?.vehicleId || followVehicleId || selectedVehicleId
   highlightRouteRef.current = highlightRouteId
@@ -2739,14 +2760,17 @@ export function MapCanvas({
           return
         }
       } else if (bmtcId) {
-        const pose = busMotion.poseAt(bmtcId, now)
+        const estimatedPose = timetableEstimatorRef.current?.sampleOne?.(bmtcId, Date.now())
+        const pose = estimatedPose ?? busMotion.poseAt(bmtcId, now)
         if (!pose) return
         liveBusPoseRef.current = { id: bmtcId, ...pose }
         if (now - lastBusTelemetryMs >= 500) {
           lastBusTelemetryMs = now
           const tracked = lastTrackedVehicleRef.current
           const trip =
-            tracked?.id === bmtcId ? busRoadsRef.current.tripOf(tracked.vehicle) : undefined
+            !estimatedPose && tracked?.id === bmtcId
+              ? busRoadsRef.current.tripOf(tracked.vehicle)
+              : undefined
           callbacks.current.onBusTelemetry?.(
             bmtcId,
             pose,
@@ -3287,6 +3311,14 @@ export function MapCanvas({
 
   useEffect(() => {
     if (!ready) return
+    if (timetableEstimator) {
+      const trackedId = ride?.vehicleId || followVehicleId || selectedVehicleId
+      const trackedVehicle = vehicles.find((vehicle) => getVehicleKey(vehicle) === trackedId)
+      if (trackedId && trackedVehicle) {
+        lastTrackedVehicleRef.current = { id: trackedId, vehicle: trackedVehicle }
+      }
+      return
+    }
     // History playback hands over a position a second, already blended between GPS reports
     busMotion.update(
       vehicles,
@@ -3297,7 +3329,7 @@ export function MapCanvas({
     const trackedVehicle = vehicles.find((vehicle) => getVehicleKey(vehicle) === trackedId)
     if (trackedId && trackedVehicle)
       lastTrackedVehicleRef.current = { id: trackedId, vehicle: trackedVehicle }
-  }, [followVehicleId, ready, ride?.vehicleId, selectedVehicleId, vehicles])
+  }, [followVehicleId, ready, ride?.vehicleId, selectedVehicleId, timetableEstimator, vehicles])
 
   useEffect(() => {
     if (!ready) return
@@ -3316,9 +3348,10 @@ export function MapCanvas({
       lon: number
       bearing?: number
       isStale: boolean
+      isEstimated: boolean
       vehicle: Vehicle
     }
-    const vehicleProperties = ({ bearing, isStale, vehicle }: DrawnBus) => {
+    const vehicleProperties = ({ bearing, isStale, isEstimated, vehicle }: DrawnBus) => {
       const route = routesById.get(vehicle.routeId)
       const vehicleKey = getVehicleKey(vehicle)
       return {
@@ -3328,6 +3361,7 @@ export function MapCanvas({
         bearing: bearing ?? 0,
         marker: vehicleMarker(vehicle, route, activeBusOperators),
         isStale,
+        isEstimated,
       }
     }
     const update = () => {
@@ -3338,7 +3372,12 @@ export function MapCanvas({
       const now = performance.now()
       const trackedId = trackedVehicleIdRef.current
       const lastTracked = lastTrackedVehicleRef.current
-      const shown = vehiclesRef.current
+      const estimator = timetableEstimatorRef.current
+      const rawShown = estimator
+        ? estimator.sampleAt(mapTimestampRef.current ?? Date.now())
+        : vehiclesRef.current
+      const shown =
+        estimator?.filterVehicle ? rawShown.filter(estimator.filterVehicle) : rawShown
       const all =
         trackedId &&
         lastTracked?.id === trackedId &&
@@ -3351,7 +3390,7 @@ export function MapCanvas({
       const moving: DrawnBus[] = []
       for (const vehicle of all) {
         const key = getVehicleKey(vehicle)
-        const pose = busMotion.poseAt(key, now)
+        const pose = estimator ? undefined : busMotion.poseAt(key, now)
         const { lat, lon, bearing } = pose ?? vehicle
         if (
           view &&
@@ -3367,6 +3406,7 @@ export function MapCanvas({
           lon,
           bearing,
           isStale: Boolean(pose?.isStale || vehicle.trackingState === 'STALE'),
+          isEstimated: vehicle.trackingState === 'ESTIMATED' && vehicle.isLiveSource === false,
           vehicle,
         })
       }
@@ -3418,11 +3458,11 @@ export function MapCanvas({
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [busMotion, mode, ready, routesById])
+  }, [busMotion, mode, ready, routesById, timetableEstimator])
 
   useEffect(() => {
     const map = mapRef.current
-    if (!ready || !map || mode !== 'bmtc') return
+    if (!ready || !map || mode !== 'bmtc' || timetableEstimator) return
     const requestRoads = () => {
       const routeIds = new Set<string>()
       const wanted: string[] = []
@@ -3443,7 +3483,7 @@ export function MapCanvas({
       map.off('moveend', requestRoads)
     }
     // Every update can bring buses of other routes into view
-  }, [busMotion, busRoads, followVehicleId, mode, ready, ride?.vehicleId, selectedVehicleId, vehicles])
+  }, [busMotion, busRoads, followVehicleId, mode, ready, ride?.vehicleId, selectedVehicleId, timetableEstimator, vehicles])
 
   useEffect(() => {
     if (!ready) return
@@ -3717,7 +3757,9 @@ export function MapCanvas({
           ? `Interactive map of ${activeCity.name} Metro lines and stations`
           : activeCity.features.hasLiveBusTracking
             ? `Interactive map of live buses in ${activeCity.name}`
-            : `Interactive map of ${activeCity.name} transit network`
+            : timetableEstimator
+              ? `Interactive map of timetable-estimated buses in ${activeCity.name}`
+              : `Interactive map of ${activeCity.name} transit network`
       }
     >
       <div className="map-host" ref={container} />
@@ -3752,7 +3794,13 @@ export function MapCanvas({
         >
           <strong>
             {busClusterTooltip.count.toLocaleString()}{' '}
-            {busClusterTooltip.count === 1 ? 'live bus' : 'live buses'}
+            {timetableEstimator
+              ? busClusterTooltip.count === 1
+                ? 'estimated bus'
+                : 'estimated buses'
+              : busClusterTooltip.count === 1
+                ? 'live bus'
+                : 'live buses'}
           </strong>
           <span aria-hidden="true">·</span>
           <span>Click to zoom</span>

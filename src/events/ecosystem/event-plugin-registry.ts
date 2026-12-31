@@ -23,7 +23,7 @@ const UNSAFE_PLUGIN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const pluginEntries = new Map<string, RegisteredPluginEntry>()
 
 /**
- * Built-in plugins shipped with Namma Radar Events Studio.
+ * Built-in plugins shipped with NammaRadar Events Studio.
  * Only options genuinely consumed by each plugin implementation are declared.
  */
 export const BUILTIN_PLUGIN_CAPABILITIES: readonly PluginCapability[] = [

@@ -6,6 +6,11 @@ playwright-report/
 test-results/
 public/data/bmtc-source.zip
 public/data/metro-source.zip
+# Local Mangaluru GTFS timetable (no open license to redistribute)
+data/raw/
+data/mangaluru-timetable-overrides.json
+data/mangaluru-timetable-report.md
+public/data/cities/mangaluru/timetable/
 __pycache__/
 *.py[cod]
 *.log
@@ -27,3 +32,13 @@ reference
 
 live-singapore-3d
 trainradar
+
+
+.kilo/
+reference/
+FULL_APPLICATION_UX_AUDIT.md
+METRO_IMMERSIVE_PHASE3_REPORT.md
+METRO_INFRASTRUCTURE_PHASE4_REPORT.md
+UX_IMPLEMENTATION_REPORT.md
+UX_IMPROVEMENT_ROADMAP.md
+UX_TESTING_REPORT.md

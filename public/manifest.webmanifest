@@ -1,7 +1,7 @@
 {
-  "name": "Namma Radar — Your City. Your Movement.",
-  "short_name": "Namma Radar",
-  "description": "Bengaluru's Connected Mobility Platform. Explore BMTC buses, Namma Metro lines, fares, routes, and stops across Bengaluru.",
+  "name": "NammaRadar — Your City. Your Movement.",
+  "short_name": "NammaRadar",
+  "description": "Buses, metro lines, fares, routes and stops across Bengaluru, and city bus routes and stops in Mangaluru, on one map.",
   "start_url": "/",
   "display": "standalone",
   "theme_color": "#f5f8f4",

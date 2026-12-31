@@ -2,10 +2,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   DEFAULT_BENGALURU_BIAS,
+  clearRecentSearches,
+  loadRecentSearches,
   mapNominatimItemToSuggestion,
   mapPhotonFeatureToSuggestion,
   mergeAndRankSuggestions,
   normalizePlaceSearchKey,
+  removeRecentSearch,
+  saveRecentSearch,
   splitHighlightParts,
   type PlaceSuggestion,
 } from '../../src/core/search/place-search.ts'
@@ -191,5 +195,39 @@ describe('place-search', () => {
     assert.deepEqual(splitHighlightParts('Indiranagar', 'Koramangala'), [
       { text: 'Indiranagar', match: false },
     ])
+  })
+
+  it('keeps recent searches of one city out of another', () => {
+    const items = new Map<string, string>()
+    const localStorage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => items.set(key, value),
+      removeItem: (key: string) => items.delete(key),
+    }
+    const route = (id: string): PlaceSuggestion => ({
+      id,
+      kind: 'bus_route',
+      source: 'local',
+      primaryText: id,
+      secondaryText: '',
+      routeId: id,
+    })
+    const ids = (city: string) => loadRecentSearches(city).map((entry) => entry.id)
+    Object.assign(globalThis, { window: { localStorage } })
+    try {
+      saveRecentSearch(route('500D'), 'Bengaluru')
+      saveRecentSearch(route('1A'), 'Mangaluru')
+      assert.deepEqual(ids('Bengaluru'), ['500D'])
+      assert.deepEqual(ids('Mangaluru'), ['1A'])
+      // Saved before the app had other cities
+      assert.ok(items.has('namma-radar-recent-searches-v1'))
+
+      removeRecentSearch('500D', 'Mangaluru')
+      clearRecentSearches('Mangaluru')
+      assert.deepEqual(ids('Bengaluru'), ['500D'])
+      assert.deepEqual(ids('Mangaluru'), [])
+    } finally {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
   })
 })

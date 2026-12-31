@@ -25,10 +25,10 @@
   },
   "counts": {
     "routes": 177,
-    "stops": 148,
+    "stops": 150,
     "patterns": 177,
     "shapes": 0,
-    "places": 148,
+    "places": 150,
     "sourceRoutes": 179,
     "skippedRoutes": 2,
     "totalStopRefs": 1695,

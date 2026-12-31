@@ -78,7 +78,7 @@ export function createCustomEventTemplate(existingIds: ReadonlySet<string>): Eve
         scopes: ['ui-overlay'],
         options: {
           title: `Happy Event, Bengaluru`,
-          subtitle: 'Configured with Namma Radar Events Studio.',
+          subtitle: 'Configured with NammaRadar Events Studio.',
           icon: 'sparkles',
           storageKey: `bmtcradar-${candidate}-greeting`,
         },

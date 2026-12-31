@@ -1,8 +1,8 @@
-# Namma Radar
+# NammaRadar
 
-> **Your City. Your Movement.** — Bengaluru's Connected Mobility Platform.
+> **Your City. Your Movement.** — One transit map for Karnataka's cities.
 
-An interactive map for exploring BMTC bus routes, Namma Metro lines, fares, stops, and live reported vehicles across Bengaluru. Search by bus number or station, plan a trip, filter buses by service type, and zoom in for route and stop detail. The app does not sell tickets or present schedule predictions as live arrivals.
+An interactive map for exploring BMTC bus routes, Namma Metro lines, fares, stops, and live reported vehicles across Bengaluru, and city bus routes and stops in Mangaluru. Search by bus number or station, plan a trip, filter buses by service type, and zoom in for route and stop detail. The app does not sell tickets or present schedule predictions as live arrivals.
 
 ## Run locally
 
@@ -71,6 +71,20 @@ The other browser tests are the `test:e2e:*` scripts in `package.json`. Anything
 `npm run build`, then `npm run bench`, measures frame times, draw calls and triangles in five bus and metro views, with the same route, clock, weather and quality each time. Add `-- --adaptive` to let the app lower its quality on slow rides, as it does for users. It takes about four minutes and needs a real GPU and an internet connection. Plug the laptop in and close other windows that use the GPU first.
 
 A full run is compared with `tests/perf/baseline.json`; a `--quick` run is not. `npm run bench -- --save-baseline` replaces it. Draw calls and triangles can be compared between computers; frame rates cannot, nor between battery and mains power.
+
+## Cities
+
+One application serves every city. Choose one in the sidebar header, or open it directly with `?city=mangaluru`. Without the parameter the app opens Bengaluru. Switching does not reload the page, and the address keeps the city after a refresh.
+
+| City | Status | Available | Not available |
+| --- | --- | --- | --- |
+| Bengaluru | Active | Buses with live positions, metro, fares, journey planner, 3D rides | |
+| Mangaluru | Static preview | 177 community-mapped bus routes, 150 OpenStreetMap stops, search, journey planner | Live GPS, timetables, fares, road shapes, 3D rides |
+| Mysuru | Coming soon | Listed in the selector, cannot be opened yet | All transit data |
+
+Each city is configured in `src/cities/<city>/`: map bounds, datasets, operators, data providers and feature flags. `src/cities/index.ts` registers it, and `src/cities/validation.ts` checks it when the app starts. To open Mysuru, add its data under `public/data/cities/mysuru/`, set `busStatic` to `ready` and its status to `beta` in `src/cities/mysuru/config.ts`.
+
+`server/mangaluru-proxy/` is not part of the app or its build. It is an optional proxy for a future authorized GPS feed, and every provider in it is off.
 
 ## Live positions
 

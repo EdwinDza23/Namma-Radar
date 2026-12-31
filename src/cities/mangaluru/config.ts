@@ -14,11 +14,11 @@ export const MANGALURU_CITY: City = {
   enabledModes: ['bus'],
   status: 'beta',
   branding: {
-    appName: 'Namma Radar',
+    appName: 'NammaRadar',
     cityTag: 'MANGALURU',
     tagline: 'Your City. Your Movement.',
     description:
-      'Mangaluru city bus explorer — 177 static community-mapped routes and 148 OpenStreetMap stops. Live GPS tracking is unavailable until authorized feeds are connected.',
+      'Mangaluru city bus explorer — 177 static community-mapped routes and 150 OpenStreetMap stops. Live GPS tracking is unavailable until authorized feeds are connected.',
     primaryColor: '#0f766e',
   },
   map: {
@@ -67,7 +67,7 @@ export const MANGALURU_CITY: City = {
     'No authorized live GPS feed available',
   ],
   statusNote:
-    'Static-only preview (177 routes, 148 verified OSM stops; no timetables or road shapes). Live bus tracking is unavailable for Mangaluru until an authorized GPS feed is connected.',
+    'Static-only preview (177 routes, 150 verified OSM stops; no timetables or road shapes). Live bus tracking is unavailable for Mangaluru until an authorized GPS feed is connected.',
 }
 
 export const MANGALURU_BUNDLE: CityConfigBundle = {

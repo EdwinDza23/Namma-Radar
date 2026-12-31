@@ -1,5 +1,5 @@
 [Unit]
-Description=Namma Radar Mangaluru GPS Backend Proxy
+Description=NammaRadar Mangaluru GPS Backend Proxy
 After=network-online.target
 Wants=network-online.target
 

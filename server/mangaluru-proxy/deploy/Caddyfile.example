@@ -1,4 +1,4 @@
-# Example Caddy TLS-terminating reverse proxy for Namma Radar Mangaluru GPS proxy.
+# Example Caddy TLS-terminating reverse proxy for NammaRadar Mangaluru GPS proxy.
 # Replace proxy.namma-radar.example with your real DNS domain.
 proxy.namma-radar.example {
     encode gzip zstd

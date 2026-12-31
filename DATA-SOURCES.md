@@ -18,7 +18,7 @@ The map refreshes the feed every 20 seconds while the tab is visible. In a ten-m
 
 The [official Namma BMTC 2.0 app](https://play.google.com/store/apps/details?id=com.bmtc.bmtcavls.two) is a product reference for live tracking and source-to-destination journey planning. Its official app listing describes live bus tracking, timetables, and a journey planner.
 
-For data, this app uses the community-hosted GTFS-Realtime feed above and the static [India GTFS Bengaluru feed](https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka/bengaluru). The community project [Vonter/open-bmtc-2.0](https://github.com/Vonter/open-bmtc-2.0) documents reverse-engineered Namma BMTC 2.0 APIs, and [bengawalk/kia-live-serverside](https://github.com/bengawalk/kia-live-serverside) shows a BMTC-backed semi-live feed pipeline. These are community references, not BMTC-supported public API guarantees; Namma Radar does not call the reverse-engineered BMTC endpoints directly.
+For data, this app uses the community-hosted GTFS-Realtime feed above and the static [India GTFS Bengaluru feed](https://github.com/reclaimchennai/India_GTFS/tree/main/karnataka/bengaluru). The community project [Vonter/open-bmtc-2.0](https://github.com/Vonter/open-bmtc-2.0) documents reverse-engineered Namma BMTC 2.0 APIs, and [bengawalk/kia-live-serverside](https://github.com/bengawalk/kia-live-serverside) shows a BMTC-backed semi-live feed pipeline. These are community references, not BMTC-supported public API guarantees; NammaRadar does not call the reverse-engineered BMTC endpoints directly.
 
 ## Base map
 
@@ -64,7 +64,7 @@ Lines that are not open are kept apart in `public/data/metro/planned-network.jso
 
 History, train and speed facts for the open lines are in `src/features/metro/metro-line-profiles.ts`. Each one is marked as published, reported or our own estimate, and links to its source where there is one. Train positions and speeds in the app are simulated from the timetable. They are not BMRCL telemetry.
 
-Station-to-station Metro base fare slabs (`public/data/metro/fares-gtfs.json`) are combined with versioned ticketing policies in `public/data/metro/fares.json` verified against [BMRCL Official Tickets](https://english.bmrc.co.in/tickets/). Displayed Metro fares are estimates and Namma Radar does not issue Metro tickets.
+Station-to-station Metro base fare slabs (`public/data/metro/fares-gtfs.json`) are combined with versioned ticketing policies in `public/data/metro/fares.json` verified against [BMRCL Official Tickets](https://english.bmrc.co.in/tickets/). Displayed Metro fares are estimates and NammaRadar does not issue Metro tickets.
 
 ## Mangaluru static bus network
 
@@ -73,6 +73,6 @@ The bundled Mangaluru static snapshot (`public/data/cities/mangaluru/bus/`, comp
 | What | Source | Licence |
 | --- | --- | --- |
 | Route numbers, descriptions, and ordered stop names (`177` emitted routes; `2` skipped) | [mrkushalsm/Mangalore-Bus-Routes](https://github.com/mrkushalsm/Mangalore-Bus-Routes) | **MIT License** (© 2025 Kushal Sonnad Math) |
-| Verified bus stop coordinates (`148` stops with `osmId` provenance) | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass / Nominatim) | **ODbL 1.0** (© OpenStreetMap contributors) |
+| Verified bus stop coordinates (`150` stops with `osmId` provenance) | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass / Nominatim) | **ODbL 1.0** (© OpenStreetMap contributors) |
 
 Known limitations: **98 unmapped stop names** are omitted rather than assigned guessed coordinates; **`shapes.json` is empty** (no fabricated road-snapped geometry); **no official timetables, fares, or KSRTC urban separation** are included; **no authorized public live GPS feed** exists for Mangaluru (`busRealtime: 'unavailable'`). See [MANGALURU_NETWORK_INTEGRATION.md](docs/architecture/MANGALURU_NETWORK_INTEGRATION.md).

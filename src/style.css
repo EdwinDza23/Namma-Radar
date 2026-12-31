@@ -6821,7 +6821,7 @@ a:focus-visible {
 
 
 /* ==========================================================================
-   Namma Radar Cartographic UI System (Apple Maps-inspired)
+   NammaRadar Cartographic UI System (Apple Maps-inspired)
    Unified neutral surfaces, crisp hairlines, disciplined spacing & elevation.
    ========================================================================== */
 
@@ -7826,6 +7826,83 @@ a:focus-visible {
   border-color: rgba(243, 181, 98, 0.3);
   background: rgba(217, 130, 31, 0.14);
   color: #f3c47e;
+}
+
+/* Timetable-estimated bus states (strictly distinct from live GPS green) */
+.feed-indicator.estimated {
+  background: #d9821f;
+  box-shadow: 0 0 0 3px rgba(217, 130, 31, 0.16);
+}
+.status-pip.estimated {
+  background: #d9821f;
+  box-shadow: 0 0 0 3px rgba(217, 130, 31, 0.22);
+}
+.tracking-health-btn.is-estimated {
+  color: #8f4f06;
+  border-color: rgba(217, 130, 31, 0.4);
+  background: #fdf6ea;
+}
+.dark .tracking-health-btn.is-estimated {
+  color: #f3c47e;
+  border-color: rgba(243, 181, 98, 0.35);
+  background: rgba(217, 130, 31, 0.14);
+}
+.estimated-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #9a5407;
+  font-weight: 600;
+}
+.estimated-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d9821f;
+}
+.dark .estimated-count {
+  color: #f3c47e;
+}
+.route-live-card.is-estimated {
+  border-color: rgba(217, 130, 31, 0.32);
+  background: #fdf6ea;
+}
+.route-live-card.is-estimated .live-card-icon {
+  color: #9a5407;
+  background: rgba(217, 130, 31, 0.14);
+}
+.dark .route-live-card.is-estimated {
+  border-color: rgba(243, 181, 98, 0.26);
+  background: rgba(217, 130, 31, 0.12);
+}
+.dark .route-live-card.is-estimated .live-card-icon {
+  color: #f3c47e;
+  background: rgba(243, 181, 98, 0.18);
+}
+.bus-freshness-pill.is-estimated {
+  color: #9a5407;
+}
+.bus-freshness-pill.is-estimated .bus-freshness-dot {
+  background: #d9821f;
+}
+.dark .bus-freshness-pill.is-estimated {
+  color: #f3c47e;
+}
+.bus-advisory.is-estimated {
+  border-color: rgba(217, 130, 31, 0.35);
+  background: #fdf6ea;
+  color: #844a09;
+}
+.dark .bus-advisory.is-estimated {
+  border-color: rgba(243, 181, 98, 0.3);
+  background: rgba(217, 130, 31, 0.14);
+  color: #f3c47e;
+}
+.bus-stop-static-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 4px;
 }
 
 .bus-next-spotlight {

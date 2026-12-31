@@ -249,10 +249,10 @@
                                    "source":  "overpass"
                                },
                   "Chitrapur":  {
-                                    "osmId":  "node/2471190031",
-                                    "osmName":  "Chitrapu",
-                                    "lat":  13.06897,
-                                    "lon":  74.785282,
+                                    "osmId":  "way/253205808",
+                                    "osmName":  "Chithrapura Beach",
+                                    "lat":  12.950521,
+                                    "lon":  74.801326,
                                     "source":  "overpass"
                                 },
                   "Chokkabettu":  {
@@ -375,10 +375,10 @@
                                          "source":  "overpass"
                                      },
                   "Hosabettu":  {
-                                    "osmId":  "node/7845892128",
-                                    "osmName":  "Hosabettu",
-                                    "lat":  12.713531,
-                                    "lon":  74.887147,
+                                    "osmId":  "node/3358052765",
+                                    "osmName":  "Hosabettu Petrol Pump",
+                                    "lat":  12.976704,
+                                    "lon":  74.803825,
                                     "source":  "overpass"
                                 },
                   "Jeppinamogaru":  {
@@ -458,6 +458,20 @@
                                    "lon":  74.834803,
                                    "source":  "overpass"
                                },
+                  "Kaikamba (Gurupura)":  {
+                                           "osmId":  "node/1813842892",
+                                           "osmName":  "Kaikamba",
+                                           "lat":  12.963827,
+                                           "lon":  74.932937,
+                                           "source":  "overpass"
+                                         },
+                  "Kaikamba (Kulshekar)":  {
+                                            "osmId":  "node/10187468055",
+                                            "osmName":  "Union Bank of India (Maroli- Padavu)",
+                                            "lat":  12.885122,
+                                            "lon":  74.880911,
+                                            "source":  "overpass"
+                                          },
                   "Kankanady":  {
                                     "osmId":  "node/1700577435",
                                     "osmName":  "Kankanady",
@@ -599,10 +613,10 @@
                                  "source":  "overpass"
                              },
                   "Kuloor":  {
-                                 "osmId":  "node/587609896",
-                                 "osmName":  "Kuloor",
-                                 "lat":  12.681546,
-                                 "lon":  74.93472,
+                                 "osmId":  "node/2591685097",
+                                 "osmName":  "Kulur",
+                                 "lat":  12.923001,
+                                 "lon":  74.831304,
                                  "source":  "overpass"
                              },
                   "Kulshekar":  {
