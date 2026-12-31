@@ -10,6 +10,7 @@ import {
   getDatasetPath,
 } from '../../src/cities/config-service.ts'
 import { MANGALURU_CITY } from '../../src/cities/mangaluru/config.ts'
+import { distanceMeters } from '../../src/core/geo.ts'
 import { resolveRouteOperator } from '../../src/core/transit/index.ts'
 import { CityCacheManager } from '../../src/data/cache.ts'
 import {
@@ -80,9 +81,9 @@ describe('Phase 5: Mangaluru static MIT + ODbL bus dataset', () => {
     assert.deepEqual(shapesRaw, {})
     assert.equal(manifest.counts.shapes, 0)
     assert.equal(manifest.counts.routes, 177)
-    assert.equal(manifest.counts.stops, 148)
+    assert.equal(manifest.counts.stops, 150)
     assert.equal(manifest.counts.patterns, 177)
-    assert.equal(manifest.counts.places, 148)
+    assert.equal(manifest.counts.places, 150)
     assert.equal(manifest.counts.unmatchedStopNames, 98)
   })
 
@@ -171,6 +172,32 @@ describe('Phase 5: Mangaluru static MIT + ODbL bus dataset', () => {
     assert.equal(totalPatterns, manifest.counts.patterns)
   })
 
+  it('keeps every stop in line with its neighbours, so no route detours to a namesake place', async () => {
+    const MAX_KM_FROM_BOTH_NEIGHBOURS = 8
+    const stops = await unpackBusStops(stopsRaw, unpackBusRoutes(routesRaw))
+    const km = (fromId: string, toId: string) => {
+      const from = stops.stopMap.get(fromId)!
+      const to = stops.stopMap.get(toId)!
+      return distanceMeters(from.lat, from.lon, to.lat, to.lon) / 1000
+    }
+
+    const outliers: string[] = []
+    for (let bucket = 0; bucket < 32; bucket++) {
+      const patterns = JSON.parse(
+        readFileSync(new URL(`patterns/${String(bucket).padStart(2, '0')}.json`, baseDir), 'utf8'),
+      ) as Pattern[]
+      for (const { routeId, stopIds } of patterns) {
+        for (let i = 1; i < stopIds.length - 1; i++) {
+          const nearestKm = Math.min(km(stopIds[i - 1]!, stopIds[i]!), km(stopIds[i]!, stopIds[i + 1]!))
+          if (nearestKm > MAX_KM_FROM_BOTH_NEIGHBOURS) {
+            outliers.push(`${routeId}: ${stops.stopMap.get(stopIds[i]!)!.name}`)
+          }
+        }
+      }
+    }
+    assert.deepEqual(outliers, [])
+  })
+
   it('loads Mangaluru routes, stops, manifest, shapes, and patterns through shared city-aware services', async () => {
     const cache = new CityCacheManager()
     const { fetchImpl, calls } = createDiskFetch({
@@ -188,7 +215,7 @@ describe('Phase 5: Mangaluru static MIT + ODbL bus dataset', () => {
     const loadedBucket = await loadBusPatternBucket(0, undefined, opts)
 
     assert.equal(loadedRoutes.routes.length, 177)
-    assert.equal(loadedStops.stops.length, 148)
+    assert.equal(loadedStops.stops.length, 150)
     assert.equal(loadedManifest?.cityId, 'mangaluru')
     assert.deepEqual(loadedShapes, {})
     assert.ok(loadedBucket.length > 0)

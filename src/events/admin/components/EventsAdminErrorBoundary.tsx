@@ -14,7 +14,7 @@ type State = {
 
 /**
  * Isolates unexpected rendering errors inside the Events Studio Admin Dashboard
- * so the main Namma Radar map shell continues operating uninterrupted.
+ * so the main NammaRadar map shell continues operating uninterrupted.
  */
 export class EventsAdminErrorBoundary extends Component<Props, State> {
   override state: State = { hasError: false, message: '' }

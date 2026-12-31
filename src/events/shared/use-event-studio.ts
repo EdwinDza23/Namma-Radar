@@ -171,7 +171,7 @@ function extractGreeting(config: EventConfiguration): ActiveEventGreeting | unde
 
 /**
  * React bridge connecting the Events Studio (`EventManager`, `EventScheduler`, and reusable
- * audio/particle/greeting plugins) to the Namma Radar application shell.
+ * audio/particle/greeting plugins) to the NammaRadar application shell.
  */
 export function useEventStudio() {
   const studioRef = useRef<ReturnType<typeof createDefaultEventStudio> | undefined>(undefined)

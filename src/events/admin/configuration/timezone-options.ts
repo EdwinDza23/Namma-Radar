@@ -3,7 +3,7 @@ export type TimezoneOption = {
   label: string
 }
 
-/** Curated IANA timezones with Asia/Kolkata first as Namma Radar's default. */
+/** Curated IANA timezones with Asia/Kolkata first as NammaRadar's default. */
 export const COMMON_TIMEZONES: readonly TimezoneOption[] = [
   { id: 'Asia/Kolkata', label: 'Asia/Kolkata (IST, UTC+05:30)' },
   { id: 'UTC', label: 'UTC (UTC+00:00)' },

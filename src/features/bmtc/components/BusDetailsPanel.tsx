@@ -24,6 +24,11 @@ import { formatEtaLabel } from '../../../core/transit/eta-engine.ts'
 import { ago, formatIstTime } from '../../../core/time'
 import { formatDistanceLabel } from '../bmtc-helpers'
 import type { BusPose } from '../bus-motion'
+import {
+  FLAG_TEXT,
+  formatIsoDateCompact,
+  type MangaluruEstimatedTripDetails,
+} from '../../mangaluru-timetable/index.ts'
 
 type Props = {
   vehicle: Vehicle
@@ -39,6 +44,10 @@ type Props = {
   operatorName?: string
   cityName?: string
   providerAttribution?: string
+  /** Optional timetable-estimated trip metadata (used when `trackingState === 'ESTIMATED'` without live GPS). */
+  scheduledTrip?: MangaluruEstimatedTripDetails
+  /** Optional callback to check whether a stop ID exists in the active city's stop map. */
+  canOpenStop?: (stop: Stop) => boolean
   onToggleFollow: () => void
   onStartRide: () => void
   onOpenRoute?: () => void
@@ -67,23 +76,29 @@ export function BusDetailsPanel({
   operatorName,
   cityName,
   providerAttribution,
+  scheduledTrip,
+  canOpenStop,
   onToggleFollow,
   onStartRide,
   onOpenRoute,
   onOpenStop,
 }: Props) {
+  const isTimetableEstimate = Boolean(scheduledTrip) && vehicle.isLiveSource === false
   const ageSec = Math.max(0, clockMs / 1000 - vehicle.timestamp)
   const freshness =
     progress?.freshness ?? (ageSec <= 60 ? 'live' : ageSec <= 150 ? 'delayed' : 'stale')
   const trackingState: TrackingFreshnessState =
-    progress?.trackingState ??
-    vehicle.trackingState ??
-    (freshness === 'stale' ? 'STALE' : 'LIVE')
+    isTimetableEstimate
+      ? 'ESTIMATED'
+      : (progress?.trackingState ??
+        vehicle.trackingState ??
+        (freshness === 'stale' ? 'STALE' : 'LIVE'))
+  const pillTone = isTimetableEstimate ? 'estimated' : freshness
   const freshnessLabel =
     trackingState === 'SCHEDULED'
       ? 'SCHEDULED ONLY'
       : trackingState === 'ESTIMATED'
-        ? 'ESTIMATED POSITION'
+        ? 'TIMETABLE ESTIMATE'
         : trackingState === 'UNAVAILABLE'
           ? 'UNAVAILABLE'
           : freshness === 'live'
@@ -92,21 +107,37 @@ export function BusDetailsPanel({
               ? 'DELAYED UPDATE'
               : 'STALE POSITION'
   const routeColor = `#${route?.color || '136e55'}`
-  const roundedPct = Math.round(progress?.progressPercent ?? 0)
-  const totalStops = progress?.stopStates.length ?? 0
-  const stopNumber =
-    progress?.nextStop && totalStops > 0
+  const roundedPct = Math.round(scheduledTrip?.progressPercent ?? progress?.progressPercent ?? 0)
+  const totalStops = scheduledTrip?.stopStates.length ?? progress?.stopStates.length ?? 0
+  const stopNumber = scheduledTrip
+    ? Math.min(totalStops, scheduledTrip.nextStopIndex + 1)
+    : progress?.nextStop && totalStops > 0
       ? Math.min(totalStops, progress.completedCount + 1)
       : progress?.status === 'completed'
         ? totalStops
         : 0
-  const displayOperator = operatorName || vehicle.operatorId || 'Transit Operator'
+  const displayOperator = operatorName || scheduledTrip?.agency || vehicle.operatorId || 'Transit Operator'
   const displayAttribution =
     providerAttribution || vehicle.sourceAttribution || 'Authorized live transit feed'
   const occupancyLabel = formatOccupancyStatus(vehicle.occupancyStatus)
   const stopStatusLabel = formatVehicleStopStatus(vehicle.vehicleStatus)
   const nextEta = progress?.nextStopEta
   const sinceFixSec = (drawn?.sinceFixMs ?? 0) / 1000
+  const originStop = scheduledTrip?.originStop ?? progress?.originStop
+  const destinationStop = scheduledTrip?.destinationStop ?? progress?.destinationStop
+  const nextStopObj = scheduledTrip?.nextStop ?? progress?.nextStop
+  const nextStopDistMeters = scheduledTrip
+    ? scheduledTrip.stopStates[scheduledTrip.nextStopIndex]?.distanceFromBusMeters
+    : progress?.nextStopDistanceMeters
+  const distanceTraveledMeters =
+    scheduledTrip?.distanceTraveledMeters ?? progress?.distanceTraveledMeters ?? 0
+  const totalDistanceMeters = scheduledTrip?.totalDistanceMeters ?? progress?.totalDistanceMeters ?? 0
+  const speedKmh = scheduledTrip ? scheduledTrip.speedKmh : progress?.speedKmh
+  const heading = scheduledTrip ? scheduledTrip.bearing : (progress?.heading ?? vehicle.bearing)
+  const completedCount = scheduledTrip
+    ? scheduledTrip.stopStates.filter((s) => s.state === 'completed').length
+    : (progress?.completedCount ?? 0)
+  const geometrySource = scheduledTrip?.geometrySource ?? progress?.geometrySource ?? nextEta?.geometrySource
 
   return (
     <section
@@ -121,23 +152,27 @@ export function BusDetailsPanel({
             {route?.number ?? 'BUS'}
           </span>
           <div className="bus-detail-title-copy">
-            <span className={`bus-freshness-pill is-${freshness}`}>
+            <span className={`bus-freshness-pill is-${pillTone}`}>
               <span className="bus-freshness-dot" aria-hidden="true" />
               <span>{freshnessLabel}</span>
               <span aria-hidden="true">·</span>
-              <span>{ago(ageSec)}</span>
+              <span>
+                {isTimetableEstimate && scheduledTrip
+                  ? `${scheduledTrip.confidence} confidence`
+                  : ago(ageSec)}
+              </span>
             </span>
             <h1>{route?.number ? `Route ${route.number}` : `${displayOperator} Bus`}</h1>
           </div>
         </div>
         <p className="bus-detail-corridor">
-          {progress?.originStop && progress?.destinationStop ? (
+          {originStop && destinationStop ? (
             <>
-              <span>{progress.originStop.name}</span>
+              <span>{originStop.name}</span>
               <span className="bus-corridor-arrow" aria-hidden="true">
                 →
               </span>
-              <span>{progress.destinationStop.name}</span>
+              <span>{destinationStop.name}</span>
             </>
           ) : (
             route?.name || `${cityName ? `${cityName} · ` : ''}Origin and destination unverified`
@@ -170,14 +205,29 @@ export function BusDetailsPanel({
         </div>
       </header>
 
-      {/* Off-route or stale advisory */}
-      {progress?.status === 'off_route' && (
+      {/* Off-route, timetable estimate, or stale advisory */}
+      {isTimetableEstimate && scheduledTrip && (
+        <div className="bus-advisory is-estimated" role="note">
+          <Clock3 size={14} aria-hidden="true" />
+          <span>
+            Estimated from the local timetable (not live GPS). Buses may be early, late, or not
+            running.
+            {scheduledTrip.calendarExpired
+              ? ` Feed dates (${formatIsoDateCompact(scheduledTrip.validFrom)} to ${formatIsoDateCompact(scheduledTrip.validTo)}) have passed; running weekday schedule.`
+              : ''}
+            {scheduledTrip.flags.length > 0
+              ? ` Note: ${scheduledTrip.flags.map((f) => FLAG_TEXT[f]).join('; ')}.`
+              : ''}
+          </span>
+        </div>
+      )}
+      {!isTimetableEstimate && progress?.status === 'off_route' && (
         <div className="bus-advisory is-warn" role="status">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>Vehicle appears off the matched route shape (possible diversion or depot trip).</span>
         </div>
       )}
-      {drawn?.movesBy && freshness !== 'stale' && sinceFixSec >= ESTIMATED_AFTER_SEC && (
+      {!isTimetableEstimate && drawn?.movesBy && freshness !== 'stale' && sinceFixSec >= ESTIMATED_AFTER_SEC && (
         <div className="bus-advisory" role="note">
           <Clock3 size={14} aria-hidden="true" />
           <span>
@@ -188,7 +238,7 @@ export function BusDetailsPanel({
           </span>
         </div>
       )}
-      {freshness === 'stale' && (
+      {!isTimetableEstimate && freshness === 'stale' && (
         <div className="bus-advisory" role="status">
           <Clock3 size={14} aria-hidden="true" />
           <span>
@@ -199,34 +249,43 @@ export function BusDetailsPanel({
       )}
 
       {/* Next upcoming stop spotlight */}
-      {progress && (progress.nextStop || progress.status === 'completed') && (
+      {(scheduledTrip || (progress && (progress.nextStop || progress.status === 'completed'))) && (
         <div className="bus-next-spotlight">
           <div className="bus-next-copy">
             <span className="bus-next-eyebrow">
-              {progress.status === 'completed'
+              {!isTimetableEstimate && progress?.status === 'completed'
                 ? 'END OF ROUTE'
-                : progress.status === 'at_stop'
+                : !isTimetableEstimate && progress?.status === 'at_stop'
                   ? 'AT STOP'
-                  : progress.status === 'approaching'
+                  : !isTimetableEstimate && progress?.status === 'approaching'
                     ? 'APPROACHING NEXT STOP'
-                    : 'NEXT STOP'}
+                    : isTimetableEstimate
+                      ? 'NEXT SCHEDULED STOP'
+                      : 'NEXT STOP'}
             </span>
             <strong>
-              {progress.status === 'completed'
-                ? (progress.destinationStop?.name ?? 'Terminus')
-                : progress.nextStop?.name}
+              {!isTimetableEstimate && progress?.status === 'completed'
+                ? (destinationStop?.name ?? 'Terminus')
+                : nextStopObj?.name}
             </strong>
             <small>
-              {progress.status === 'completed' ? (
+              {!isTimetableEstimate && progress?.status === 'completed' ? (
                 'Near final destination'
+              ) : isTimetableEstimate && scheduledTrip ? (
+                <>
+                  {nextStopDistMeters !== undefined
+                    ? `${formatDistanceLabel(nextStopDistMeters)} ahead`
+                    : 'Scheduled stop'}
+                  {` · due ${formatIstTime(scheduledTrip.nextStopTime)} IST (timetable)`}
+                </>
               ) : (
                 <>
-                  {progress.nextStopDistanceMeters !== undefined
-                    ? `${formatDistanceLabel(progress.nextStopDistanceMeters)} ahead`
+                  {nextStopDistMeters !== undefined
+                    ? `${formatDistanceLabel(nextStopDistMeters)} ahead`
                     : 'Distance updating'}
                   {nextEta?.available
                     ? ` · ${formatEtaLabel(nextEta)} (${nextEta.confidence} confidence)`
-                    : progress.nextStopEtaMinutes !== undefined
+                    : progress?.nextStopEtaMinutes !== undefined
                       ? ` · ~${progress.nextStopEtaMinutes} min est.`
                       : freshness === 'stale'
                         ? ' · ETA unavailable (stale)'
@@ -235,13 +294,13 @@ export function BusDetailsPanel({
               )}
             </small>
           </div>
-          {progress.nextStop && (
+          {nextStopObj && (!canOpenStop || canOpenStop(nextStopObj)) && (
             <button
               type="button"
               className="bus-next-open"
-              onClick={() => onOpenStop(progress.nextStop!)}
-              aria-label={`Inspect ${progress.nextStop.name}`}
-              title={`View ${progress.nextStop.name}`}
+              onClick={() => onOpenStop(nextStopObj)}
+              aria-label={`Inspect ${nextStopObj.name}`}
+              title={`View ${nextStopObj.name}`}
             >
               <MapPin size={16} />
             </button>
@@ -250,15 +309,15 @@ export function BusDetailsPanel({
       )}
 
       {/* Journey progress bar */}
-      {progress && progress.status !== 'off_route' && totalStops > 0 && (
+      {(scheduledTrip || (progress && progress.status !== 'off_route')) && totalStops > 0 && (
         <div className="bus-progress-block">
           <div className="bus-progress-meta">
             <span>
               Stop <strong>{stopNumber}</strong> of <strong>{totalStops}</strong>
             </span>
             <span>
-              {formatDistanceLabel(progress.distanceTraveledMeters)} /{' '}
-              {formatDistanceLabel(progress.totalDistanceMeters)} · {roundedPct}%
+              {formatDistanceLabel(distanceTraveledMeters)} /{' '}
+              {formatDistanceLabel(totalDistanceMeters)} · {roundedPct}%
             </span>
           </div>
           <div
@@ -286,20 +345,20 @@ export function BusDetailsPanel({
           <div>
             <span>Current area</span>
             <strong>
-              {progress?.nearestStop
-                ? progress.nearestStop.name
-                : `${vehicle.lat.toFixed(4)}, ${vehicle.lon.toFixed(4)}`}
+              {scheduledTrip
+                ? scheduledTrip.nextStop.name
+                : progress?.nearestStop
+                  ? progress.nearestStop.name
+                  : `${vehicle.lat.toFixed(4)}, ${vehicle.lon.toFixed(4)}`}
             </strong>
           </div>
         </div>
         <div className="bus-telemetry-cell">
           <Gauge size={13} aria-hidden="true" />
           <div>
-            <span>Speed</span>
+            <span>{isTimetableEstimate ? 'Est. speed' : 'Speed'}</span>
             <strong>
-              {progress?.speedKmh !== undefined
-                ? `${Math.round(progress.speedKmh)} km/h`
-                : 'Unavailable'}
+              {speedKmh !== undefined ? `${Math.round(speedKmh)} km/h` : 'Unavailable'}
             </strong>
           </div>
         </div>
@@ -307,16 +366,25 @@ export function BusDetailsPanel({
           <Compass size={13} aria-hidden="true" />
           <div>
             <span>Heading</span>
-            <strong>{compassLabel(progress?.heading ?? vehicle.bearing)}</strong>
+            <strong>{compassLabel(heading)}</strong>
           </div>
         </div>
         <div className="bus-telemetry-cell">
           <Clock3 size={13} aria-hidden="true" />
           <div>
-            <span>Last GPS (IST)</span>
+            <span>{isTimetableEstimate ? 'Evaluated (IST)' : 'Last GPS (IST)'}</span>
             <strong>{formatIstTime(vehicle.timestamp * 1000)}</strong>
           </div>
         </div>
+        {isTimetableEstimate && scheduledTrip && (
+          <div className="bus-telemetry-cell">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <div>
+              <span>Confidence</span>
+              <strong>{scheduledTrip.confidence}</strong>
+            </div>
+          </div>
+        )}
         {stopStatusLabel && (
           <div className="bus-telemetry-cell">
             <MapPin size={13} aria-hidden="true" />
@@ -374,15 +442,65 @@ export function BusDetailsPanel({
         <div className="stops-heading">
           <span>Route stops ({totalStops || '…'})</span>
           <small>
-            {isLoadingRoute
-              ? 'Loading road geometry…'
-              : progress
-                ? `${progress.completedCount} completed · ${Math.max(0, totalStops - progress.completedCount)} remaining`
-                : 'Waiting for route pattern'}
+            {scheduledTrip
+              ? `${completedCount} passed · ${Math.max(0, totalStops - completedCount)} remaining (scheduled)`
+              : isLoadingRoute
+                ? 'Loading road geometry…'
+                : progress
+                  ? `${completedCount} completed · ${Math.max(0, totalStops - completedCount)} remaining`
+                  : 'Waiting for route pattern'}
           </small>
         </div>
 
-        {progress && progress.stopStates.length > 0 ? (
+        {scheduledTrip && scheduledTrip.stopStates.length > 0 ? (
+          <ol className="bus-stop-timeline">
+            {scheduledTrip.stopStates.map(
+              ({ stop, index, state, distanceFromBusMeters, scheduledArrivalMs }) => {
+                const isOrigin = index === 0
+                const isDest = index === scheduledTrip.stopStates.length - 1
+                const openable = !canOpenStop || canOpenStop(stop)
+                const content = (
+                  <>
+                    <span
+                      className={`bus-stop-node is-${state}${isOrigin ? ' is-origin' : ''}${isDest ? ' is-dest' : ''}`}
+                    >
+                      {state === 'completed' ? (
+                        <Check size={10} strokeWidth={2.8} aria-hidden="true" />
+                      ) : (
+                        <span className="bus-stop-inner-dot" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="bus-stop-copy">
+                      <strong>
+                        {stop.name}
+                        {isOrigin && <em className="bus-stop-tag">Start</em>}
+                        {isDest && <em className="bus-stop-tag is-end">End</em>}
+                      </strong>
+                      <small>
+                        {state === 'completed'
+                          ? `Passed · sched. ${formatIstTime(scheduledArrivalMs)}`
+                          : state === 'next'
+                            ? `Next · ${formatIstTime(scheduledArrivalMs)} IST${distanceFromBusMeters !== undefined ? ` · ${formatDistanceLabel(distanceFromBusMeters)}` : ''}`
+                            : `Sched. ${formatIstTime(scheduledArrivalMs)} IST${distanceFromBusMeters !== undefined ? ` · ${formatDistanceLabel(distanceFromBusMeters)}` : ''}`}
+                      </small>
+                    </span>
+                  </>
+                )
+                return (
+                  <li key={`${stop.id}-${index}`} className={`is-${state}`}>
+                    {openable ? (
+                      <button type="button" onClick={() => onOpenStop(stop)}>
+                        {content}
+                      </button>
+                    ) : (
+                      <div className="bus-stop-static-row">{content}</div>
+                    )}
+                  </li>
+                )
+              },
+            )}
+          </ol>
+        ) : progress && progress.stopStates.length > 0 ? (
           <ol className="bus-stop-timeline">
             {progress.stopStates.map(({ stop, index, state, distanceFromBusMeters, eta, etaMinutes }) => {
               const isOrigin = index === 0
@@ -438,10 +556,13 @@ export function BusDetailsPanel({
       </div>
 
       <p className="bus-honesty-note">
-        {(progress?.geometrySource ?? nextEta?.geometrySource) === 'stop_sequence'
-          ? `Verified road-snapped route geometry is not yet available. Positions from ${displayAttribution} use stop-sequence interpolation rather than road-snapped tracking, without indefinite extrapolation.`
-          : `Positions from ${displayAttribution} are smoothly interpolated along matched route shapes between updates without indefinite extrapolation.`}{' '}
-        {nextEta?.basis ?? 'ETAs are shown only when fresh position, route geometry, and speed allow.'}
+        {isTimetableEstimate
+          ? geometrySource === 'stop_sequence'
+            ? 'Positions are estimated from a local timetable using stop-sequence interpolation (no usable road shape for this trip). Buses may be early, late, or not running — this is not live GPS.'
+            : 'Positions are estimated from a local timetable along the matched route shape. Buses may be early, late, or not running — this is not live GPS.'
+          : geometrySource === 'stop_sequence'
+            ? `Verified road-snapped route geometry is not yet available. Positions from ${displayAttribution} use stop-sequence interpolation rather than road-snapped tracking, without indefinite extrapolation. ${nextEta?.basis ?? 'ETAs are shown only when fresh position, route geometry, and speed allow.'}`
+            : `Positions from ${displayAttribution} are smoothly interpolated along matched route shapes between updates without indefinite extrapolation. ${nextEta?.basis ?? 'ETAs are shown only when fresh position, route geometry, and speed allow.'}`}
       </p>
     </section>
   )

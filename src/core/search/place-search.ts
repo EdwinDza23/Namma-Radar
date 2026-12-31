@@ -723,10 +723,17 @@ export async function searchPlaces(
   }
 }
 
-export function loadRecentSearches(): RecentSearchEntry[] {
+/** Routes and stops exist in one city only. Bengaluru keeps the key it had before other cities. */
+function recentSearchesKey(cityName = DEFAULT_BENGALURU_BIAS.cityName): string {
+  return cityName === DEFAULT_BENGALURU_BIAS.cityName
+    ? RECENT_SEARCHES_KEY
+    : `${RECENT_SEARCHES_KEY}:${cityName?.toLowerCase()}`
+}
+
+export function loadRecentSearches(cityName?: string): RecentSearchEntry[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY)
+    const raw = window.localStorage.getItem(recentSearchesKey(cityName))
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
@@ -744,7 +751,10 @@ export function loadRecentSearches(): RecentSearchEntry[] {
   }
 }
 
-export function saveRecentSearch(suggestion: PlaceSuggestion): RecentSearchEntry[] {
+export function saveRecentSearch(
+  suggestion: PlaceSuggestion,
+  cityName?: string,
+): RecentSearchEntry[] {
   if (typeof window === 'undefined') return []
   const entry: RecentSearchEntry = {
     id: suggestion.id,
@@ -762,31 +772,31 @@ export function saveRecentSearch(suggestion: PlaceSuggestion): RecentSearchEntry
     color: suggestion.color,
     savedAt: Date.now(),
   }
-  const existing = loadRecentSearches().filter((item) => item.id !== entry.id)
+  const existing = loadRecentSearches(cityName).filter((item) => item.id !== entry.id)
   const next = [entry, ...existing].slice(0, MAX_RECENT_SEARCHES)
   try {
-    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next))
+    window.localStorage.setItem(recentSearchesKey(cityName), JSON.stringify(next))
   } catch {
     // Ignore storage quota / privacy mode errors
   }
   return next
 }
 
-export function removeRecentSearch(id: string): RecentSearchEntry[] {
+export function removeRecentSearch(id: string, cityName?: string): RecentSearchEntry[] {
   if (typeof window === 'undefined') return []
-  const next = loadRecentSearches().filter((item) => item.id !== id)
+  const next = loadRecentSearches(cityName).filter((item) => item.id !== id)
   try {
-    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next))
+    window.localStorage.setItem(recentSearchesKey(cityName), JSON.stringify(next))
   } catch {
     // Ignore storage errors
   }
   return next
 }
 
-export function clearRecentSearches(): void {
+export function clearRecentSearches(cityName?: string): void {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.removeItem(RECENT_SEARCHES_KEY)
+    window.localStorage.removeItem(recentSearchesKey(cityName))
   } catch {
     // Ignore storage errors
   }

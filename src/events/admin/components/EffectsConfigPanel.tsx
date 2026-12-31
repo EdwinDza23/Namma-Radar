@@ -439,7 +439,7 @@ export function EffectsConfigPanel({ event, onChange }: EffectsConfigPanelProps)
                   scopes: ['ui-overlay'],
                   options: {
                     title: event.name,
-                    subtitle: 'Seasonal greeting from Namma Radar.',
+                    subtitle: 'Seasonal greeting from NammaRadar.',
                     icon: 'sparkles',
                     storageKey: `bmtcradar-${event.id}-greeting`,
                   },

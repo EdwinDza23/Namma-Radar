@@ -23,6 +23,21 @@ const BUCKETS = 32
 const DEFAULT_ROUTE_COLOR = '0f766e'
 const EXPRESS_ROUTE_COLOR = '1d4ed8'
 
+/**
+ * The route lists use "Kaikamba" for three different places. The OSM catalog's plain "Kaikamba" is
+ * the one near Ganeshapura; routes listed here mean another one, judged by their neighbouring stops.
+ */
+const STOP_NAME_BY_ROUTE: Record<string, Record<string, string>> = {
+  'mlr-12a': { Kaikamba: 'Kaikamba (Gurupura)' },
+  'mlr-12b': { Kaikamba: 'Kaikamba (Gurupura)' },
+  'mlr-22': { Kaikamba: 'Kaikamba (Gurupura)' },
+  'mlr-22a': { Kaikamba: 'Kaikamba (Gurupura)' },
+  'mlr-4a': { Kaikamba: 'Kaikamba (Kulshekar)' },
+  'mlr-4c': { Kaikamba: 'Kaikamba (Kulshekar)' },
+  'mlr-4d': { Kaikamba: 'Kaikamba (Kulshekar)' },
+  'mlr-21': { Kaikamba: 'Kaikamba (Kulshekar)' },
+}
+
 function parseCsvLine(line: string): string[] {
   const out: string[] = []
   let current = ''
@@ -125,7 +140,8 @@ for (const row of rows) {
   usedRouteIds.add(routeId)
 
   const mappedStopIds: string[] = []
-  for (const name of stopNames) {
+  for (const listedName of stopNames) {
+    const name = STOP_NAME_BY_ROUTE[routeId]?.[listedName] ?? listedName
     totalStopRefs++
     const osm = osmPayload.stops[name]
     if (!osm) {

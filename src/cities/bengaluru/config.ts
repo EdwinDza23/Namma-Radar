@@ -16,7 +16,7 @@ export const BENGALURU_CITY: City = {
   isDefault: true,
   status: 'active',
   branding: {
-    appName: 'Namma Radar',
+    appName: 'NammaRadar',
     cityTag: 'BENGALURU',
     tagline: 'Your City. Your Movement.',
     description:

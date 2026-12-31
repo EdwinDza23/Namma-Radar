@@ -528,7 +528,7 @@ function validateEventConfigurationAtPath(
 
 /**
  * Validates a single event configuration object against schema version 1.
- * Follows Namma Radar's zero-dependency runtime validation convention.
+ * Follows NammaRadar's zero-dependency runtime validation convention.
  */
 export function validateEventConfiguration(input: unknown): ValidationResult<EventConfiguration> {
   return validateEventConfigurationAtPath(input, '$')

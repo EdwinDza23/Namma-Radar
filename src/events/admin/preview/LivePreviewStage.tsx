@@ -300,7 +300,7 @@ export function LivePreviewStage({
               >
                 <Radio size={15} />
               </span>
-              <span className="font-bold tracking-tight text-sm">Namma Radar</span>
+              <span className="font-bold tracking-tight text-sm">NammaRadar</span>
             </div>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0">
               {themeMeta?.className ?? 'default'}

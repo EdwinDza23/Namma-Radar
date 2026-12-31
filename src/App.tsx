@@ -38,6 +38,12 @@ import {
 } from 'lucide-react'
 import type { RideCamera, RideLightingMode, WindowSide } from './RidePanel'
 import { closestPattern, computeBusTripProgress, nextStopAlongRoute } from './routeProgress'
+import {
+  formatIsoDateCompact,
+  isMangaluruTimetableVehicleKey,
+  loadMangaluruTimetableRuntime,
+  type MangaluruTimetableRuntime,
+} from './features/mangaluru-timetable/index.ts'
 import { useCityTracking } from './app/useCityTracking'
 import { ProviderHealthPopover } from './components/ProviderHealthPopover'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
@@ -261,15 +267,22 @@ function liveBusLabel(count: number): string {
   return `${count} live ${count === 1 ? 'bus' : 'buses'}`
 }
 
+function estimatedBusLabel(count: number): string {
+  return `${count} estimated ${count === 1 ? 'bus' : 'buses'}`
+}
+
 function RouteRow({
   route,
   liveCount,
+  estimatedCount,
   defaultSubtitle = 'BMTC route',
   onClick,
 }: {
   route: Route
   /** Left out until the live feed has connected. */
   liveCount?: number
+  /** Count of timetable-estimated buses on this route (non-live GPS). */
+  estimatedCount?: number
   defaultSubtitle?: string
   onClick: () => void
 }) {
@@ -282,8 +295,18 @@ function RouteRow({
           <small className="live-count">
             <span className="live-dot" /> {liveBusLabel(liveCount)}
           </small>
+        ) : estimatedCount ? (
+          <small className="estimated-count">
+            <span className="estimated-dot" /> {estimatedBusLabel(estimatedCount)}
+          </small>
         ) : (
-          <small>{liveCount === 0 ? 'No live bus right now' : defaultSubtitle}</small>
+          <small>
+            {liveCount === 0
+              ? 'No live bus right now'
+              : estimatedCount === 0
+                ? 'No scheduled bus right now'
+                : defaultSubtitle}
+          </small>
         )}
       </span>
       <ArrowUpRight size={16} />
@@ -529,6 +552,18 @@ function App() {
     () => cityProviders.find((p) => p.modes.includes('bus') && p.enabled && p.kind === 'gtfs_static'),
     [cityProviders],
   )
+  const busTimetableProvider = useMemo(
+    () =>
+      cityProviders.find(
+        (p) =>
+          p.modes.includes('bus') &&
+          p.enabled &&
+          p.kind === 'schedule_estimator' &&
+          !p.isLiveSource &&
+          p.cityId === cityId,
+      ),
+    [cityId, cityProviders],
+  )
   const primaryBusOperator = useMemo(
     () =>
       resolveRouteOperator(busOperators, {}, {
@@ -653,6 +688,8 @@ function App() {
   const historyRef = useRef<VehicleSnapshot[]>([])
   const [feedTimestamp, setFeedTimestamp] = useState(0)
   const [feedError, setFeedError] = useState('')
+  const [mangaluruTimetable, setMangaluruTimetable] = useState<MangaluruTimetableRuntime>()
+  const [mangaluruTimetableLoading, setMangaluruTimetableLoading] = useState(false)
   const [healthPopoverOpen, setHealthPopoverOpen] = useState(false)
   const requestRef = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
@@ -829,6 +866,73 @@ function App() {
     enabled: transportMode === 'bmtc' && canTrackLiveBus,
     onSnapshot: handleTrackingSnapshot,
   })
+  const hasTimetableEstimates = Boolean(!canTrackLiveBus && mangaluruTimetable)
+  useEffect(() => {
+    if (
+      canTrackLiveBus ||
+      transportMode !== 'bmtc' ||
+      cityId !== 'mangaluru' ||
+      !busTimetableProvider ||
+      !busRoutes?.routes.length
+    ) {
+      setMangaluruTimetableLoading(false)
+      if (cityId !== 'mangaluru' || canTrackLiveBus) setMangaluruTimetable(undefined)
+      return
+    }
+    const controller = new AbortController()
+    const requestCityId = cityId
+    const requestCityEpoch = cityEpoch
+    const citySignal = getCityAbortSignal()
+    const onCityAbort = () => controller.abort()
+    citySignal.addEventListener('abort', onCityAbort, { once: true })
+    setMangaluruTimetableLoading(true)
+    void loadMangaluruTimetableRuntime({
+      staticRoutes: busRoutes.routes,
+      indexUrl: busTimetableProvider.endpoint,
+      signal: controller.signal,
+      cityEpoch: requestCityEpoch,
+      getCurrentEpoch: () => cityEpochRef.current,
+    })
+      .then((runtime) => {
+        if (
+          activeCityIdRef.current !== requestCityId ||
+          cityEpochRef.current !== requestCityEpoch
+        ) {
+          return
+        }
+        setMangaluruTimetable(runtime)
+        setMangaluruTimetableLoading(false)
+        if (runtime) {
+          setVehicles(runtime.sampleVehiclesAt(Date.now()))
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        if (
+          activeCityIdRef.current !== requestCityId ||
+          cityEpochRef.current !== requestCityEpoch
+        ) {
+          return
+        }
+        setMangaluruTimetable(undefined)
+        setMangaluruTimetableLoading(false)
+      })
+    return () => {
+      citySignal.removeEventListener('abort', onCityAbort)
+      controller.abort()
+    }
+  }, [busRoutes, busTimetableProvider, canTrackLiveBus, cityEpoch, cityId, getCityAbortSignal, transportMode])
+
+  useEffect(() => {
+    if (!hasTimetableEstimates || !mangaluruTimetable || transportMode !== 'bmtc') return
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      setVehicles(mangaluruTimetable.sampleVehiclesAt(mapTime ?? Date.now()))
+    }
+    tick()
+    const timer = window.setInterval(tick, 10_000)
+    return () => window.clearInterval(timer)
+  }, [hasTimetableEstimates, mangaluruTimetable, mapTime, transportMode])
   const refreshing = cityTracking.isRefreshing
   const refresh = useCallback(async () => {
     if (activeModeRef.current !== 'bmtc' || !canTrackLiveBus) return
@@ -1390,9 +1494,9 @@ function App() {
       hasMetro && transportMode === 'metro'
         ? `${city.branding.appName} — Metro · ${city.name}`
         : city.id === 'bengaluru'
-          ? 'Namma Radar — Your City. Your Movement.'
+          ? `${city.branding.appName} — ${city.branding.tagline}`
           : `${city.branding.appName} — ${city.name}`
-  }, [city.branding.appName, city.id, city.name, hasMetro, transportMode])
+  }, [city.branding.appName, city.branding.tagline, city.id, city.name, hasMetro, transportMode])
 
   useEffect(() => {
     if (!showResults) return
@@ -1444,7 +1548,21 @@ function App() {
 
   // Everything people read or tap uses places; stopMap keeps exact positions for route geometry.
   const { stops, stopMap, places: stopPlaces, placeByStopId } = busStops ?? NO_STOPS
-  const routes = busRoutes?.routes ?? NO_ROUTES
+  const staticRoutes = busRoutes?.routes ?? NO_ROUTES
+  const routes = useMemo(
+    () =>
+      hasTimetableEstimates && mangaluruTimetable?.extraRoutes.length
+        ? [...staticRoutes, ...mangaluruTimetable.extraRoutes]
+        : staticRoutes,
+    [hasTimetableEstimates, mangaluruTimetable, staticRoutes],
+  )
+  const timetableStats = useMemo(
+    () => (hasTimetableEstimates ? mangaluruTimetable?.getSummaryStats() : undefined),
+    [hasTimetableEstimates, mangaluruTimetable],
+  )
+  const timetableCalendarExpired = Boolean(
+    hasTimetableEstimates && mangaluruTimetable?.isCalendarExpiredAt(mapTime ?? clock),
+  )
   const routeMap = useMemo(() => new Map(routes.map((route) => [route.id, route])), [routes])
   const selectedRoute = routeMap.get(selectedRouteId)
   const selectedRouteOperator = useMemo(
@@ -1552,6 +1670,7 @@ function App() {
     if (
       !cityPatternsBase ||
       bucket === undefined ||
+      bucket < 0 ||
       patternShards[bucket] ||
       patternRequests.current.has(bucket) ||
       patternErrors[bucket]
@@ -1715,8 +1834,67 @@ function App() {
     }
     return coords.length >= 2 ? coords : undefined
   }, [previewedJourney, shapeMap, stopMap])
-  const activeMapLine = routeLine ?? previewJourneyLine
+  const selectedScheduledTrip = useMemo(() => {
+    if (!hasTimetableEstimates || !mangaluruTimetable || !selectedVehicle) return undefined
+    const key = getVehicleKey(selectedVehicle)
+    if (!isMangaluruTimetableVehicleKey(key)) return undefined
+    return mangaluruTimetable.getTripDetails(key, mapTime ?? clock)
+  }, [clock, hasTimetableEstimates, mangaluruTimetable, mapTime, selectedVehicle])
+  const selectedRouteDepartures = useMemo(() => {
+    if (!hasTimetableEstimates || !mangaluruTimetable || !selectedRoute) return []
+    return mangaluruTimetable.getNextDeparturesForRoute(selectedRoute.id, mapTime ?? clock, 6)
+  }, [clock, hasTimetableEstimates, mangaluruTimetable, mapTime, selectedRoute])
+  const selectedStopArrivals = useMemo(() => {
+    if (!hasTimetableEstimates || !mangaluruTimetable || !selectedStop) return []
+    return mangaluruTimetable.getNextArrivalsForStop(selectedStop, mapTime ?? clock, 8)
+  }, [clock, hasTimetableEstimates, mangaluruTimetable, mapTime, selectedStop])
+  const mapTimetableEstimator = useMemo(() => {
+    if (!hasTimetableEstimates || !mangaluruTimetable) return undefined
+    return {
+      sampleAt: (nowMs: number) => mangaluruTimetable.sampleVehiclesAt(nowMs),
+      sampleOne: (vehicleKey: string, nowMs: number) => {
+        const details = mangaluruTimetable.getTripDetails(vehicleKey, nowMs)
+        if (!details) return undefined
+        const sampled = mangaluruTimetable
+          .sampleVehiclesAt(nowMs)
+          .find((v) => getVehicleKey(v) === vehicleKey)
+        if (!sampled) return undefined
+        return {
+          lat: sampled.lat,
+          lon: sampled.lon,
+          bearing: details.bearing,
+          speedMps: details.speedKmh / 3.6,
+          movesBy: 'timetable' as const,
+        }
+      },
+      filterVehicle:
+        activeServices.length === 0
+          ? undefined
+          : (vehicle: Vehicle) =>
+              activeServices.includes(
+                serviceTypeFor(vehicle, routeMap.get(vehicle.routeId), cityOperators),
+              ),
+    }
+  }, [activeServices, cityOperators, hasTimetableEstimates, mangaluruTimetable, routeMap])
+  const activeMapLine =
+    selectedScheduledTrip && selectedScheduledTrip.routeLine.length >= 2
+      ? selectedScheduledTrip.routeLine
+      : (routeLine ?? previewJourneyLine)
   const activeRouteStops = useMemo(() => {
+    if (selectedScheduledTrip?.stopStates.length) {
+      const lastIdx = selectedScheduledTrip.stopStates.length - 1
+      return selectedScheduledTrip.stopStates.map(({ stop, index, state }) => ({
+        id: `${stop.id}-${index}`,
+        name: stop.name,
+        lat: stop.lat,
+        lon: stop.lon,
+        role: (index === 0
+          ? 'origin'
+          : index === lastIdx
+            ? 'destination'
+            : state) as 'origin' | 'destination' | 'transfer' | 'completed' | 'next' | 'upcoming',
+      }))
+    }
     if (selectedVehicle && selectedBusProgress?.stopStates.length) {
       const lastIdx = selectedBusProgress.stopStates.length - 1
       return selectedBusProgress.stopStates.map(({ stop, index, state }) => ({
@@ -1803,6 +1981,7 @@ function App() {
     selectedBusProgress,
     selectedPattern,
     selectedRouteId,
+    selectedScheduledTrip,
     selectedVehicle,
     stopMap,
   ])
@@ -2061,6 +2240,8 @@ function App() {
     setVehicles([])
     setFeedTimestamp(0)
     setFeedError('')
+    setMangaluruTimetable(undefined)
+    setMangaluruTimetableLoading(false)
     setHealthPopoverOpen(false)
     setNetworkError('')
     setBusRoutes(undefined)
@@ -3174,6 +3355,7 @@ function App() {
           routes={routes}
           stops={stopPlaces}
           vehicles={vehiclesForMap}
+          timetableEstimator={mapTimetableEstimator}
           line={activeMapLine}
           highlightRouteId={selectedRouteId}
           focusedStop={selectedStop}
@@ -3272,7 +3454,7 @@ function App() {
           <button
             className="brand"
             onClick={transportMode === 'metro' ? clearMetroSelection : clearSelection}
-            aria-label="Namma Radar home"
+            aria-label="NammaRadar home"
           >
             <span className="brand-mark">
               <Radio size={20} strokeWidth={2.25} />
@@ -3679,32 +3861,50 @@ function App() {
               localSuggestions={bmtcLocalSuggestions}
               locationBias={placeSearchBias}
               placeholder="Search place, area, bus or stop"
-              ariaLabel={`Search places, localities, ${busLabel} bus routes, or stops`}
+              ariaLabel={`Search places, localities, ${busLabel.replace(/ bus$/i, '')} bus routes, or stops`}
               transitTabLabel={busLabel}
             />
 
             <div className="feed-strip">
               <span
-                className={`feed-indicator ${!canTrackLiveBus ? 'offline' : feedError ? 'offline' : feedTimestamp ? 'on' : 'pending'}`}
+                className={`feed-indicator ${
+                  hasTimetableEstimates
+                    ? 'estimated'
+                    : !canTrackLiveBus
+                      ? 'offline'
+                      : feedError
+                        ? 'offline'
+                        : feedTimestamp
+                          ? 'on'
+                          : 'pending'
+                }`}
               />
               <span className="feed-copy">
                 <strong>
-                  {!canTrackLiveBus
-                    ? 'Static-only preview'
-                    : feedError
-                      ? 'Live feed unavailable'
-                      : feedTimestamp
-                        ? `${busLabel} buses on map`
-                        : 'Connecting to live feed'}
+                  {hasTimetableEstimates
+                    ? 'Timetable estimate'
+                    : !canTrackLiveBus
+                      ? mangaluruTimetableLoading
+                        ? 'Loading local timetable…'
+                        : 'Static-only preview'
+                      : feedError
+                        ? 'Live feed unavailable'
+                        : feedTimestamp
+                          ? `${busLabel} buses on map`
+                          : 'Connecting to live feed'}
                 </strong>
                 <small>
-                  {!canTrackLiveBus
-                    ? 'No authorized live GPS feed available'
-                    : feedError
-                      ? 'Schedule and stops still work'
-                      : feedTimestamp
-                        ? `${vehicles.length.toLocaleString()} vehicles · ${cityTracking.snapshot?.trackingState ?? 'LIVE'} · ${ago(secondsOld ?? 0)}`
-                        : 'Checking current positions'}
+                  {hasTimetableEstimates
+                    ? vehicles.length > 0
+                      ? `${vehicles.length.toLocaleString()} estimated · not live GPS`
+                      : 'No buses scheduled right now · not live GPS'
+                    : !canTrackLiveBus
+                      ? 'No authorized live GPS feed available'
+                      : feedError
+                        ? 'Schedule and stops still work'
+                        : feedTimestamp
+                          ? `${vehicles.length.toLocaleString()} vehicles · ${cityTracking.snapshot?.trackingState ?? 'LIVE'} · ${ago(secondsOld ?? 0)}`
+                          : 'Checking current positions'}
                 </small>
               </span>
               <ProviderHealthPopover
@@ -3712,29 +3912,65 @@ function App() {
                 onOpenChange={setHealthPopoverOpen}
                 cityName={city.name}
                 trackingState={
-                  !canTrackLiveBus
-                    ? 'UNAVAILABLE'
-                    : (cityTracking.snapshot?.trackingState ?? (feedError ? 'STALE' : 'UNAVAILABLE'))
+                  hasTimetableEstimates
+                    ? 'ESTIMATED'
+                    : !canTrackLiveBus
+                      ? 'UNAVAILABLE'
+                      : (cityTracking.snapshot?.trackingState ?? (feedError ? 'STALE' : 'UNAVAILABLE'))
                 }
                 countsByState={
-                  cityTracking.snapshot?.countsByState ?? createEmptyTrackingStateCounts()
+                  hasTimetableEstimates
+                    ? { ...createEmptyTrackingStateCounts(), ESTIMATED: vehicles.length }
+                    : (cityTracking.snapshot?.countsByState ?? createEmptyTrackingStateCounts())
                 }
-                providers={cityTracking.providers}
-                healthList={cityTracking.healthList}
+                providers={
+                  hasTimetableEstimates && busTimetableProvider
+                    ? [busTimetableProvider]
+                    : cityTracking.providers
+                }
+                healthList={
+                  hasTimetableEstimates && busTimetableProvider
+                    ? [
+                        {
+                          providerId: busTimetableProvider.id,
+                          cityId,
+                          status: 'ok',
+                          connectivity: 'connected',
+                          trackingState: 'ESTIMATED',
+                          lastSuccessAtMs: clock,
+                          recordCount: vehicles.length,
+                          countsByState: {
+                            ...createEmptyTrackingStateCounts(),
+                            ESTIMATED: vehicles.length,
+                          },
+                        },
+                      ]
+                    : cityTracking.healthList
+                }
                 clockMs={clock}
-                lastUpdatedAtMs={cityTracking.snapshot?.lastUpdatedAtMs}
+                lastUpdatedAtMs={
+                  hasTimetableEstimates ? clock : cityTracking.snapshot?.lastUpdatedAtMs
+                }
                 droppedDuplicates={cityTracking.snapshot?.droppedDuplicates}
                 staleRemovedCount={cityTracking.snapshot?.staleRemovedCount}
                 trigger={
                   <button
                     type="button"
-                    className={`refresh-button tracking-health-btn${!canTrackLiveBus ? ' is-unavailable' : ''}`}
+                    className={`refresh-button tracking-health-btn${
+                      hasTimetableEstimates
+                        ? ' is-estimated'
+                        : !canTrackLiveBus
+                          ? ' is-unavailable'
+                          : ''
+                    }`}
                     aria-label="View tracking health and freshness metrics"
                     title="Tracking health & freshness"
                   >
-                    {!canTrackLiveBus
-                      ? 'Status'
-                      : cityTracking.snapshot?.trackingState ?? 'Health'}
+                    {hasTimetableEstimates
+                      ? 'Estimated'
+                      : !canTrackLiveBus
+                        ? 'Status'
+                        : cityTracking.snapshot?.trackingState ?? 'Health'}
                   </button>
                 }
               />
@@ -3781,6 +4017,8 @@ function App() {
                     }
                     cityName={city.name}
                     providerAttribution={selectedVehicle.sourceAttribution}
+                    scheduledTrip={selectedScheduledTrip}
+                    canOpenStop={(stop) => placeByStopId.has(stop.id)}
                     onToggleFollow={() => {
                       const key = getVehicleKey(selectedVehicle)
                       setFollowVehicleId((current) => (current === key ? '' : key))
@@ -3814,7 +4052,7 @@ function App() {
                       <div>
                         <span className="eyebrow">
                           {selectedRouteOperator
-                            ? `${selectedRouteOperator.shortName.toUpperCase()} BUS ROUTE`
+                            ? `${selectedRouteOperator.shortName.toUpperCase().replace(/ BUS$/, '')} BUS ROUTE`
                             : `${city.branding.cityTag} BUS ROUTE`}
                         </span>
                         <h1>{selectedRoute.name || `${city.name} service`}</h1>
@@ -3855,7 +4093,7 @@ function App() {
                         </span>
                       </label>
                     )}
-                    {!routePatterns.length && (
+                    {!routePatterns.length && selectedRoute.patternBucket >= 0 && (
                       <div className="empty-card pattern-message">
                         {patternErrors[selectedRoute.patternBucket] ? (
                           <>
@@ -3914,28 +4152,47 @@ function App() {
                         )}
                       </div>
                     )}
-                    <div className="route-live-card">
+                    <div className={`route-live-card${hasTimetableEstimates ? ' is-estimated' : ''}`}>
                       <div className="live-card-icon">
                         <BusFront size={19} />
                       </div>
                       <div>
                         <strong>
-                          {!canTrackLiveBus
-                            ? 'Live GPS unavailable'
-                            : routeVehicles.length
-                              ? liveBusLabel(routeVehicles.length)
-                              : 'No live bus found'}
+                          {hasTimetableEstimates
+                            ? routeVehicles.length
+                              ? estimatedBusLabel(routeVehicles.length)
+                              : 'No scheduled bus right now'
+                            : !canTrackLiveBus
+                              ? 'Live GPS unavailable'
+                              : routeVehicles.length
+                                ? liveBusLabel(routeVehicles.length)
+                                : 'No live bus found'}
                         </strong>
                         <small>
-                          {!canTrackLiveBus
-                            ? `No authorized live GPS feed is connected for ${city.name}. Showing static route stops only.`
-                            : routeVehicles.length
-                              ? 'Positions refreshed from the feed'
-                              : 'This route may not have a current vehicle report'}
+                          {hasTimetableEstimates
+                            ? 'Timetable estimate (not live GPS). Buses may be early, late, or not running.'
+                            : !canTrackLiveBus
+                              ? `No authorized live GPS feed is connected for ${city.name}. Showing static route stops only.`
+                              : routeVehicles.length
+                                ? 'Positions refreshed from the feed'
+                                : 'This route may not have a current vehicle report'}
                         </small>
                       </div>
                     </div>
-                    {!hasBusSchedules && !canTrackLiveBus && (
+                    {hasTimetableEstimates && selectedRouteDepartures.length > 0 && (
+                      <div className="route-schedule-card" role="status">
+                        <Clock3 size={17} aria-hidden="true" />
+                        <div>
+                          <strong>Next scheduled departures (IST)</strong>
+                          <small>
+                            {selectedRouteDepartures
+                              .map((dep) => formatIstTime(dep.timeMs))
+                              .join(' · ')}
+                          </small>
+                        </div>
+                      </div>
+                    )}
+                    {!hasBusSchedules && !canTrackLiveBus && !hasTimetableEstimates && (
                       <div className="route-schedule-card" role="status">
                         <Clock3 size={17} aria-hidden="true" />
                         <div>
@@ -4068,6 +4325,58 @@ function App() {
                           </div>
                         )}
                       </>
+                    ) : hasTimetableEstimates ? (
+                      <>
+                        <div className="route-live-card stop-status-card is-estimated" role="status">
+                          <div className="live-card-icon">
+                            <Clock3 size={19} />
+                          </div>
+                          <div>
+                            <strong>Timetable estimates only</strong>
+                            <small>
+                              Live GPS is unavailable for {city.name}. Showing scheduled arrivals
+                              where stops match the local timetable.
+                            </small>
+                          </div>
+                        </div>
+                        {selectedStopArrivals.length > 0 && (
+                          <div className="nearby-list">
+                            {selectedStopArrivals.map((item, idx) => (
+                              <button
+                                key={`${item.routeId}-${item.timeMs}-${idx}`}
+                                className="nearby-bus"
+                                onClick={() => {
+                                  const route = routeMap.get(item.routeId)
+                                  if (route) openRoute(route)
+                                }}
+                              >
+                                <RouteBadge
+                                  route={
+                                    routeMap.get(item.routeId) ?? {
+                                      id: item.routeId,
+                                      number: item.routeNumber,
+                                      name: item.headsign,
+                                      color: 'b45309',
+                                      patternCount: 0,
+                                      patternBucket: -1,
+                                    }
+                                  }
+                                />
+                                <span>
+                                  <strong>
+                                    {item.headsign || `Route ${item.routeNumber}`}
+                                  </strong>
+                                  <small>
+                                    {item.isStart ? 'Departs' : 'Due'} {formatIstTime(item.timeMs)}{' '}
+                                    IST · timetable ({item.confidence})
+                                  </small>
+                                </span>
+                                <ArrowUpRight size={15} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="route-live-card stop-status-card" role="status">
                         <div className="live-card-icon">
@@ -4149,7 +4458,13 @@ function App() {
                   <p>
                     {canTrackLiveBus
                       ? `See every live bus in ${city.name}. Tap one to follow it.`
-                      : `Explore ${city.name} bus routes and stops. Live tracking is unavailable.`}
+                      : hasTimetableEstimates
+                        ? `Explore ${city.name} bus routes and stops. Live tracking is unavailable; moving buses are timetable estimates (may be early, late, or not running).${
+                            timetableCalendarExpired && timetableStats
+                              ? ` Feed dates: ${formatIsoDateCompact(timetableStats.validFrom)} to ${formatIsoDateCompact(timetableStats.validTo)}.`
+                              : ''
+                          }`
+                        : `Explore ${city.name} bus routes and stops. Live tracking is unavailable.`}
                   </p>
                   <section className="journey-planner">
                     <div className="journey-heading">
@@ -4502,11 +4817,17 @@ function App() {
                   )}
                   <div className="landing-section-title">
                     <span>
-                      {busiestLiveRoutes.length ? 'Live on the road now' : 'Browse routes'}
+                      {busiestLiveRoutes.length
+                        ? hasTimetableEstimates
+                          ? 'Active on timetable now'
+                          : 'Live on the road now'
+                        : 'Browse routes'}
                     </span>
                     <small>
                       {busiestLiveRoutes.length
-                        ? 'Routes with the most live buses'
+                        ? hasTimetableEstimates
+                          ? 'Routes with the most scheduled buses'
+                          : 'Routes with the most live buses'
                         : selectedOperatorFilter
                           ? `${selectedOperatorFilter.shortName} (${operatorFilteredRoutes.length})`
                           : `All ${busLabel} routes`}
@@ -4534,7 +4855,14 @@ function App() {
                         key={route.id}
                         route={route}
                         defaultSubtitle={routeRowSubtitle}
-                        liveCount={feedTimestamp ? (liveBusCounts.get(route.id) ?? 0) : undefined}
+                        liveCount={
+                          canTrackLiveBus && feedTimestamp
+                            ? (liveBusCounts.get(route.id) ?? 0)
+                            : undefined
+                        }
+                        estimatedCount={
+                          hasTimetableEstimates ? (liveBusCounts.get(route.id) ?? 0) : undefined
+                        }
                         onClick={() => openRoute(route)}
                       />
                     ))}
@@ -4625,8 +4953,10 @@ function App() {
                     <span>
                       {canTrackLiveBus
                         ? 'Live positions come from a public community feed. Timings and coverage can vary.'
-                        : busStaticProvider?.attribution ??
-                          'Static community-compiled network only. No live GPS or official timetable is connected.'}
+                        : hasTimetableEstimates
+                          ? 'Positions are estimated from a local timetable (not live GPS). Buses may be early, late, or not running.'
+                          : busStaticProvider?.attribution ??
+                            'Static community-compiled network only. No live GPS or official timetable is connected.'}
                     </span>
                   </div>
                     </>
@@ -4638,7 +4968,9 @@ function App() {
             <footer className="panel-footer">
               <span>
                 {busStaticReady
-                  ? `${routeCount} routes · ${placeCount} stops`
+                  ? hasTimetableEstimates && timetableStats
+                    ? `${routeCount} routes · ${placeCount} stops · ${timetableStats.tripCount.toLocaleString()} timetable trips`
+                    : `${routeCount} routes · ${placeCount} stops`
                   : `${city.name} · static data pending`}
               </span>
               {busManifest?.sources?.length ? (
@@ -4909,34 +5241,44 @@ function App() {
         <>
           <div className="map-status">
             <span
-              className={`status-pip ${canTrackLiveBus && feedTimestamp && !feedError ? 'live' : ''}`}
+              className={`status-pip ${
+                hasTimetableEstimates
+                  ? 'estimated'
+                  : canTrackLiveBus && feedTimestamp && !feedError
+                    ? 'live'
+                    : ''
+              }`}
             />
             <strong>
-              {!canTrackLiveBus
-                ? `${city.name} preview`
-                : mapTime !== null
-                  ? 'Map playback'
-                  : feedTimestamp && !feedError
-                    ? 'Live positions'
-                    : 'Live buses'}
+              {hasTimetableEstimates
+                ? 'Timetable estimate'
+                : !canTrackLiveBus
+                  ? `${city.name} preview`
+                  : mapTime !== null
+                    ? 'Map playback'
+                    : feedTimestamp && !feedError
+                      ? 'Live positions'
+                      : 'Live buses'}
             </strong>
             <span>
-              {!canTrackLiveBus
-                ? 'Live GPS unavailable'
-                : mapTime !== null
-                  ? mapVehicles.length
-                    ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses at ${formatIstTime(mapTime)} IST`
-                    : 'No captured positions at this time'
-                  : feedError
-                    ? 'Realtime feed is unavailable'
-                    : feedTimestamp
-                      ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses shown`
-                      : 'Map data loaded'}
+              {hasTimetableEstimates
+                ? `${visibleFilteredMapVehicles.length.toLocaleString()} estimated · Not live GPS`
+                : !canTrackLiveBus
+                  ? 'Live GPS unavailable'
+                  : mapTime !== null
+                    ? mapVehicles.length
+                      ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses at ${formatIstTime(mapTime)} IST`
+                      : 'No captured positions at this time'
+                    : feedError
+                      ? 'Realtime feed is unavailable'
+                      : feedTimestamp
+                        ? `${visibleFilteredMapVehicles.length.toLocaleString()} buses shown`
+                        : 'Map data loaded'}
             </span>
             {canTrackLiveBus && refreshing && <RefreshCw className="status-spin" size={12} />}
           </div>
 
-          {canTrackLiveBus && (
+          {(canTrackLiveBus || hasTimetableEstimates) && (
             <div className="service-filter" role="group" aria-label="Filter buses by service type">
               <ToggleGroup
                 type="multiple"

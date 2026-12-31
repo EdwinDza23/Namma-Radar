@@ -166,6 +166,7 @@ export function PlaceSearchBox({
   const internalInputRef = useRef<HTMLInputElement>(null)
   const resolvedInputRef = inputRef ?? internalInputRef
   const listId = useId()
+  const cityName = locationBias.cityName ?? DEFAULT_BENGALURU_BIAS.cityName
 
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<PlaceSearchScope>(defaultScope)
@@ -175,7 +176,7 @@ export function PlaceSearchBox({
   const [error, setError] = useState('')
   const [activeIndex, setActiveIndex] = useState(-1)
   const [recentSearches, setRecentSearches] = useState<RecentSearchEntry[]>(() =>
-    loadRecentSearches(),
+    loadRecentSearches(cityName),
   )
   const [retryToken, setRetryToken] = useState(0)
 
@@ -278,14 +279,14 @@ export function PlaceSearchBox({
 
   const handleSelectSuggestion = useCallback(
     (suggestion: PlaceSuggestion) => {
-      const nextRecent = saveRecentSearch(suggestion)
+      const nextRecent = saveRecentSearch(suggestion, cityName)
       setRecentSearches(nextRecent)
       onChange(suggestion.primaryText)
       setOpen(false)
       setActiveIndex(-1)
       onSelect(suggestion)
     },
-    [onChange, onSelect],
+    [cityName, onChange, onSelect],
   )
 
   const handleSubmitEnter = useCallback(async () => {
@@ -342,13 +343,13 @@ export function PlaceSearchBox({
 
   const handleRemoveRecent = useCallback((event: React.MouseEvent, id: string) => {
     event.stopPropagation()
-    setRecentSearches(removeRecentSearch(id))
-  }, [])
+    setRecentSearches(removeRecentSearch(id, cityName))
+  }, [cityName])
 
   const handleClearAllRecent = useCallback(() => {
-    clearRecentSearches()
+    clearRecentSearches(cityName)
     setRecentSearches([])
-  }, [])
+  }, [cityName])
 
   const showingRecent = !trimmed && scope !== 'transit' && recentSearches.length > 0
   const showEmpty =
@@ -384,7 +385,7 @@ export function PlaceSearchBox({
           setOpen(true)
         }}
         onFocus={() => {
-          setRecentSearches(loadRecentSearches())
+          setRecentSearches(loadRecentSearches(cityName))
           setOpen(true)
         }}
         onKeyDown={(event) => {
@@ -606,15 +607,14 @@ export function PlaceSearchBox({
               <div className="ps-state">
                 <strong>No places found</strong>
                 <span>
-                  Try a locality, road, landmark, metro station, or bus number in Bengaluru or
-                  India.
+                  Try a locality, road, landmark, station, or bus number in {cityName} or India.
                 </span>
               </div>
             )}
 
             {!trimmed && scope !== 'transit' && recentSearches.length === 0 && (
               <div className="ps-state ps-hint">
-                <span>Search localities like JP Nagar, Indiranagar, metro stations or roads.</span>
+                <span>Search localities, landmarks, stations or roads in {cityName}.</span>
               </div>
             )}
           </div>

@@ -35,7 +35,7 @@ try {
   await trigger.waitFor()
   await trigger.click()
 
-  const dialog = page.getByRole('dialog', { name: 'Namma Radar Events Studio Admin Dashboard' })
+  const dialog = page.getByRole('dialog', { name: 'NammaRadar Events Studio Admin Dashboard' })
   await dialog.waitFor({ state: 'visible' })
   // Focus should enter the dialog automatically (close button).
   assert.equal(
@@ -105,7 +105,7 @@ try {
   const mobile = await openContext({ width: 390, height: 844 })
   await mobile.getByRole('button', { name: 'Events Studio Admin' }).click()
   const mobileDialog = mobile.getByRole('dialog', {
-    name: 'Namma Radar Events Studio Admin Dashboard',
+    name: 'NammaRadar Events Studio Admin Dashboard',
   })
   await mobileDialog.waitFor({ state: 'visible' })
   const tabList = mobileDialog.getByRole('tablist', { name: 'Events Studio sections' })

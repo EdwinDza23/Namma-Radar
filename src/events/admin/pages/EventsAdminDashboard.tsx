@@ -79,7 +79,7 @@ function EventCardIcon({ event }: { event: EventConfiguration }) {
 }
 
 /**
- * Centralized client-side Admin Dashboard for the Namma Radar Events Studio.
+ * Centralized client-side Admin Dashboard for the NammaRadar Events Studio.
  *
  * Isolation guarantees:
  * - Edits operate on a deep-cloned draft catalog; `events.json` singleton is never mutated.
@@ -134,7 +134,7 @@ export default function EventsAdminDashboard({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Namma Radar Events Studio Admin Dashboard"
+      aria-label="NammaRadar Events Studio Admin Dashboard"
       data-events-admin="true"
       className="fixed inset-0 z-[100] flex bg-background text-foreground"
     >

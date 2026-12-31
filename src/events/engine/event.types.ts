@@ -1,5 +1,5 @@
 /**
- * Core contracts for the Namma Radar Events Management System.
+ * Core contracts for the NammaRadar Events Management System.
  *
  * Architectural boundary:
  * - Zero runtime dependency on BMTC, Namma Metro, routing, vehicle tracking, MapLibre, or Three.js.

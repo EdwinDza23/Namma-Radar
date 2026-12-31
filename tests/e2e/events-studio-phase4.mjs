@@ -33,7 +33,7 @@ try {
   await page.getByRole('button', { name: 'Events Studio Admin' }).waitFor()
   await page.getByRole('button', { name: 'Events Studio Admin' }).click()
 
-  const dialog = page.getByRole('dialog', { name: 'Namma Radar Events Studio Admin Dashboard' })
+  const dialog = page.getByRole('dialog', { name: 'NammaRadar Events Studio Admin Dashboard' })
   await dialog.waitFor({ state: 'visible' })
   await dialog.getByText('Christmas Mode').first().waitFor()
   await dialog.getByText('New Year Mode').first().waitFor()
@@ -107,7 +107,7 @@ try {
   // 7. Opening via ?admin=events query parameter
   const direct = await openPage('/?admin=events')
   await direct
-    .getByRole('dialog', { name: 'Namma Radar Events Studio Admin Dashboard' })
+    .getByRole('dialog', { name: 'NammaRadar Events Studio Admin Dashboard' })
     .waitFor({ state: 'visible' })
   assert.deepEqual(direct.errors, [])
   pass('Direct ?admin=events deep-link opens Events Studio Admin Dashboard')

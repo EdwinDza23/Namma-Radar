@@ -1,8 +1,0 @@
-route_id,agency_id,route_short_name,route_long_name,route_desc,route_type
-demo-line,DEMO,D1,Sample Harbour to Sample Library,Invented,3
-demo-loop,DEMO,D2 Loop,Sample Harbour to Sample Harbour,Invented,3
-demo-spur,DEMO,D3,Sample Market to Sample Market,Invented,3
-demo-noshape,DEMO,D4,Sample Harbour to Sample Hilltop,Invented,3
-demo-late,DEMO,D5 Night,Sample Harbour to Sample Library,Invented,3
-demo-off,DEMO,D6,Sample Harbour to Sample Quarry,Invented,3
-demo-bad,DEMO,D7 Broken,Sample Harbour to Sample Library,Invented,3
