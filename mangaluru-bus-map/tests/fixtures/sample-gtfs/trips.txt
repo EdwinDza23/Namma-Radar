@@ -1,0 +1,19 @@
+route_id,service_id,trip_id,trip_headsign,direction_id,shape_id
+demo-line,DAILY,demo-line-07,Sample Library,0,demo-line
+demo-line,DAILY,demo-line-08,Sample Library,0,demo-line
+demo-line,DAILY,demo-line-17,Sample Library,0,demo-line
+demo-line,WEEKDAY,demo-line-weekday,Sample Library,0,demo-line
+demo-line,DAILY,demo-line-copy,Sample Library,0,demo-line
+demo-loop,DAILY,demo-loop-09,Sample Harbour,0,demo-loop
+demo-spur,DAILY,demo-spur-10,Sample Market,0,demo-spur
+demo-noshape,DAILY,demo-noshape-11,Sample Hilltop,0,
+demo-late,DAILY,demo-late-2350,Sample Library,0,demo-line
+demo-late,DAILY,demo-late-2430,Sample Library,0,demo-line
+demo-off,DAILY,demo-off-13,Sample Quarry,0,demo-off
+demo-bad,DAILY,demo-bad-gap,Sample Library,0,demo-line
+demo-bad,DAILY,demo-bad-backward,Sample Library,0,demo-line
+demo-bad,DAILY,demo-bad-one-stop,Sample Library,0,demo-line
+demo-bad,DAILY,demo-bad-missing-stop,Sample Library,0,demo-line
+demo-bad,DAILY,demo-bad-speed,Sample Far Village,0,demo-line
+demo-bad,DAILY,demo-bad-but-usable,Sample Library,0,demo-line
+demo-bad,DAILY,demo-bad-long,Sample Library,0,demo-loop

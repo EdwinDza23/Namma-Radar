@@ -95,7 +95,7 @@ try {
     const trainCard = page.locator('.metro-fleet-card')
     await trainCard.waitFor({ state: 'visible' })
     await trainCard.getByText('Simulated (scheduled)').waitFor({ state: 'visible' })
-    await trainCard.getByText('Timetable simulation · not live GPS').waitFor({ state: 'visible' })
+    await trainCard.getByText('Timetable simulation').waitFor({ state: 'visible' })
     assert.equal(await trainCard.getByText(/^Live GPS$/i).count(), 0)
 
     const initialCounter = await trainCard.locator('.metro-fleet-switch-count').textContent()
@@ -120,7 +120,7 @@ try {
 
     // Reset camera to train
     await trainCard.getByRole('button', { name: 'More train actions' }).click()
-    await trainCard.getByRole('menuitem', { name: 'Reset camera to train' }).click()
+    await page.getByRole('menuitem', { name: 'Reset camera to train' }).click()
 
     // 5. Launch 3D Metro Experience for the fleet train
     await trainCard.getByRole('button', { name: 'Ride in 3D' }).click()

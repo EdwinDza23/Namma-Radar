@@ -69,7 +69,7 @@ export function MetroFleetStatusStrip({
   } else {
     tone = 'is-estimated'
     headline = `${count} active trains on map`
-    detail = 'Scheduled / Estimated · Not live GPS'
+    detail = 'Scheduled / Estimated'
   }
 
   return (
@@ -469,7 +469,7 @@ export function MetroFleetTrainCard({
         <div className="mtc-disclaimer-row">
           <span className="mtc-disclaimer">
             <TrainFront size={13} strokeWidth={2} aria-hidden="true" />
-            <span>Timetable simulation · Not live GPS</span>
+            <span>Timetable simulation</span>
           </span>
           <Popover open={infoOpen} onOpenChange={setInfoOpen}>
             <PopoverTrigger asChild>

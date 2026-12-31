@@ -55,6 +55,23 @@ Measure with Lighthouse against a production build (`npm run build`, then `npm r
 
 `src/map-shaders.json` lists the shaders the opening map needs, so they compile in a worker while the map downloads. After updating `maplibre-gl` or changing the map's style or layers, run `npm run build` and `npm run map:shaders`; a unit test fails if the file belongs to another MapLibre version.
 
+## Checks
+
+GitHub runs the type-checks, unit tests and build on every pull request and on every push to `main` (`.github/workflows/checks.yml`). The browser tests run locally, against a production build:
+
+```bash
+npm run build
+npm run test:e2e
+```
+
+The other browser tests are the `test:e2e:*` scripts in `package.json`. Anything that depends on the sidebar search box belongs in `tests/e2e/helpers/place-search.mjs`.
+
+### 3D ride benchmark
+
+`npm run build`, then `npm run bench`, measures frame times, draw calls and triangles in five bus and metro views, with the same route, clock, weather and quality each time. Add `-- --adaptive` to let the app lower its quality on slow rides, as it does for users. It takes about four minutes and needs a real GPU and an internet connection. Plug the laptop in and close other windows that use the GPU first.
+
+A full run is compared with `tests/perf/baseline.json`; a `--quick` run is not. `npm run bench -- --save-baseline` replaces it. Draw calls and triangles can be compared between computers; frame rates cannot, nor between battery and mains power.
+
 ## Live positions
 
 The browser reads the community-hosted [BMTC GTFS-Realtime vehicle position feed](https://maps.reclaim.city/bengaluru/rt/vehicle_positions.pb). It checks on open and refreshes every 20 seconds while the tab is visible. The map moves markers between reports using reported speed or recent observed movement and shows feed age. It skips position reports older than four minutes. Feed coverage, route mapping, and reported coordinates can be incomplete; an empty result does not mean that no bus is running.

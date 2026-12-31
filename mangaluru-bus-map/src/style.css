@@ -1,0 +1,399 @@
+:root {
+  --ink: #1e1b4b;
+  --muted: #57546f;
+  --accent: #3730a3;
+  --line: #e2e0ec;
+  --tint: #f4f3fa;
+  --estimate: #fef3c7;
+  --estimate-ink: #713f12;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: -3px;
+}
+h2:focus {
+  outline: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: #fff;
+}
+.top {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--ink);
+}
+.search {
+  flex: 1;
+  min-width: 0;
+}
+.search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+.near {
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #a5a1d8;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--tint);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+.banner span {
+  flex: 1;
+}
+.banner.error {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+.banner button,
+.message button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.map-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.map {
+  position: absolute !important;
+  inset: 0;
+}
+.status {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  max-width: calc(100% - 64px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--estimate);
+  color: var(--estimate-ink);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  box-shadow: 0 1px 4px rgb(30 27 75 / 0.25);
+  pointer-events: none;
+}
+.status:empty {
+  display: none;
+}
+.status .muted {
+  color: inherit;
+}
+.notice {
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  background: var(--estimate);
+  color: var(--estimate-ink);
+  font-size: 0.875rem;
+}
+
+/* Positioned, so that hidden text inside scrolls with it. */
+.panel {
+  position: relative;
+  flex: 0 0 54%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 16px;
+  background: #fff;
+  border-top: 1px solid var(--line);
+}
+/* Results sit right under the search box, clear of the on-screen keyboard. */
+.app[data-view='search'] .panel {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border: 0;
+}
+.panel-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 10px 0 8px 12px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.panel h2 {
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.close {
+  flex: none;
+  width: 48px;
+  height: 44px;
+  margin-top: -6px;
+  font-size: 1.75rem;
+  line-height: 44px;
+  text-align: center;
+  text-decoration: none;
+}
+.panel h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 18px 12px 6px;
+  font-size: 1rem;
+}
+.tag {
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--estimate);
+  color: var(--estimate-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.tag.live {
+  background: #15803d;
+  color: #fff;
+}
+.muted {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+.pad {
+  padding: 4px 12px;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.row:hover,
+.row[aria-current] {
+  background: var(--tint);
+}
+.row[aria-current] {
+  box-shadow: inset 4px 0 var(--accent);
+}
+.row-main {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row-side {
+  display: grid;
+  flex: none;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+.row-side small {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+/* Lighter, but still readable: the words "Low confidence" say it too. */
+.faded strong,
+.faded .muted,
+.faded .row-side {
+  color: #6b6880;
+  font-weight: 400;
+}
+.low-note {
+  color: #6b6880;
+  font-size: 0.875rem;
+  font-style: italic;
+}
+
+.times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+  padding: 6px 12px;
+}
+.time {
+  padding: 6px 0;
+  border: 1px solid #a5a1d8;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.time.gone {
+  border-color: transparent;
+  background: var(--tint);
+  color: #6b6880;
+}
+.time.faded {
+  border-style: dashed;
+  color: #6b6880;
+}
+.time.next {
+  border: 2px solid var(--accent);
+  font-weight: 700;
+}
+.stops {
+  padding: 0 12px;
+}
+.stops li {
+  position: relative;
+  padding-left: 22px;
+}
+.stops li::before {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+.stops li:not(:last-child)::after {
+  position: absolute;
+  top: 27px;
+  bottom: -15px;
+  left: 5px;
+  width: 2px;
+  background: var(--accent);
+  content: '';
+}
+.stops a {
+  display: block;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.reasons {
+  padding: 0 12px 0 30px;
+  list-style: disc;
+  font-size: 0.9375rem;
+}
+.message {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 20px 12px;
+}
+.loading::before {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: spin 0.9s linear infinite;
+  content: '';
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading::before {
+    animation-duration: 4s;
+  }
+}
+
+.maplibregl-ctrl-attrib {
+  font-size: 0.75rem;
+}
+.maplibregl-ctrl-group button {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+@media (min-width: 800px) {
+  .main {
+    flex-direction: row-reverse;
+  }
+  .panel,
+  .app[data-view='search'] .panel {
+    position: relative;
+    inset: auto;
+    flex: 0 0 380px;
+    border-right: 1px solid var(--line);
+  }
+  .search {
+    max-width: 364px;
+  }
+}

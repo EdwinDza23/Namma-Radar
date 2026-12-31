@@ -176,6 +176,8 @@ export function RidePanel({
   const isCompleted = isMetro && !isFleetMetro && metro?.tracking.status === 'COMPLETED'
   const isPlaying = isMetro ? !metro?.paused && !isCompleted : time === null || playbackRate > 0
 
+  const shortcutRef = useRef<((event: KeyboardEvent) => void) | undefined>(undefined)
+
   const resetIdleTimer = useCallback(() => {
     setIdleHidden(false)
     if (idleTimerRef.current !== undefined) window.clearTimeout(idleTimerRef.current)
@@ -296,8 +298,7 @@ export function RidePanel({
         }
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    shortcutRef.current = onKeyDown
   }, [
     camera,
     isCompleted,
@@ -316,6 +317,14 @@ export function RidePanel({
     visibleCameras,
     windowSide,
   ])
+
+  // Subscribed once: a key that also brings back hidden controls redraws the panel while the event
+  // is still being delivered, and a listener that is replaced at that moment never receives it
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcutRef.current?.(event)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   if (!visible) {
     return (

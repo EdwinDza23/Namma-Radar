@@ -1,0 +1,10 @@
+stop_id,stop_name,stop_lat,stop_lon
+demo-A,Sample Harbour,12.87,74.85
+demo-B,Sample Market,12.87,74.86
+demo-C,Sample Library,12.87,74.87
+demo-D,Sample Hilltop,12.88,74.87
+demo-E,Sample Lake,12.88,74.86
+demo-F,Sample Garden,12.88,74.85
+demo-G,Sample Quarry,12.873,74.88
+demo-H,Sample Far Village,13.05,75.05
+demo-X,Sample Unmapped Stop,,

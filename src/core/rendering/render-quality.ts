@@ -90,13 +90,20 @@ function isQualityTier(value: unknown): value is RenderQualityTier {
   return value === 'high' || value === 'balanced' || value === 'low'
 }
 
+/** The tier a test or benchmark set for this page. It also stays fixed, however slow the ride gets. */
+export function forcedRenderQualityTier(): RenderQualityTier | undefined {
+  if (typeof window === 'undefined') return undefined
+  const forced = (window as { __nammaRadarQuality?: unknown }).__nammaRadarQuality
+  return isQualityTier(forced) ? forced : undefined
+}
+
 /**
  * Selects an initial quality tier based on explicit user override, viewport, CPU cores, and memory.
  */
 export function detectRenderQualityTier(compact?: boolean): RenderQualityTier {
   if (typeof window !== 'undefined') {
-    const forced = (window as { __nammaRadarQuality?: unknown }).__nammaRadarQuality
-    if (isQualityTier(forced)) return forced
+    const forced = forcedRenderQualityTier()
+    if (forced) return forced
     try {
       const saved = window.localStorage?.getItem(QUALITY_STORAGE_KEY)
       if (isQualityTier(saved)) return saved

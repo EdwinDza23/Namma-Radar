@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
+import { openBusRoute, openMetroStation } from './helpers/place-search.mjs'
 
 const ARTIFACT_SCRATCH_DIR = resolve(tmpdir(), 'bmtcradar-metro-phase2-qa')
 mkdirSync(ARTIFACT_SCRATCH_DIR, { recursive: true })
@@ -112,9 +113,7 @@ try {
       true,
     )
 
-    const bmtcSearch = page.getByLabel('Search BMTC bus routes or stops')
-    await bmtcSearch.fill(sampleRoute.number)
-    await page.locator('.search-popover .route-result').first().click()
+    await openBusRoute(page, sampleRoute.number)
     await page.getByText('BMTC BUS ROUTE').waitFor({ state: 'visible' })
 
     // 4. Switch to Namma Metro via click/tap or keyboard on desktop.
@@ -216,10 +215,7 @@ try {
     )
 
     // 8. Search & inspect an interchange station (Majestic)
-    const metroSearch = page.getByLabel('Search Namma Metro lines or stations')
-    await metroSearch.fill('Majestic')
-    await page.getByRole('button', { name: 'Stations', exact: true }).click()
-    await page.locator('.search-popover .stop-result', { hasText: 'Majestic' }).first().click()
+    await openMetroStation(page, 'Majestic', /Majestic/)
     await page.getByText('NAMMA METRO STATION · INTERCHANGE').waitFor({ state: 'visible' })
     await page.getByText('2 lines intersect').waitFor({ state: 'visible' })
     await page.getByText('Eligible for journey planning').waitFor({ state: 'visible' })

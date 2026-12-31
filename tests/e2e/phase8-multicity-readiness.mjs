@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
+import { metroSearch, openBusRoute, openBusStop } from './helpers/place-search.mjs'
 
 function encodeVarint(value) {
   const bytes = []
@@ -193,20 +194,13 @@ try {
   await page.locator('.ujp-launch-btn').waitFor({ state: 'visible', timeout: 25_000 })
 
   // Route discovery
-  const bmtcSearch = page.getByLabel('Search BMTC bus routes or stops')
-  await bmtcSearch.click()
-  await bmtcSearch.fill(sampleRouteNumber)
-  await page.locator('.search-popover .route-result').first().waitFor({ state: 'visible', timeout: 20_000 })
-  await page.locator('.search-popover .route-result').first().click()
+  await openBusRoute(page, sampleRouteNumber)
   await page.getByText('BMTC BUS ROUTE').waitFor({ state: 'visible', timeout: 15_000 })
   record('BLR BMTC route discovery', true, `Route ${sampleRouteNumber}`)
 
   // Live vehicle details check via stop search -> nearby bus
   await page.getByRole('button', { name: /Explore/ }).click()
-  await bmtcSearch.fill(sampleStop.name)
-  await page.getByRole('button', { name: 'Stops', exact: true }).click()
-  await page.locator('.search-popover .stop-result').first().waitFor({ state: 'visible', timeout: 15_000 })
-  await page.locator('.search-popover .stop-result').first().click()
+  await openBusStop(page, sampleStop.name)
   await page.locator('.nearby-bus').first().waitFor({ state: 'visible', timeout: 15_000 })
   await page.locator('.nearby-bus').first().click()
   await page.getByText('LIVE VEHICLE').waitFor({ state: 'visible', timeout: 15_000 })
@@ -228,7 +222,7 @@ try {
   // 2. Bengaluru: Namma Metro Mode & Journey Planning
   // ------------------------------------------------------------------
   await page.locator('.mode-switcher-item', { hasText: 'Namma Metro' }).click()
-  await page.getByLabel('Search Namma Metro lines or stations').waitFor({ state: 'visible', timeout: 25_000 })
+  await metroSearch(page).waitFor({ state: 'visible', timeout: 25_000 })
   record('BLR Namma Metro mode switch & data load', true)
 
   // ------------------------------------------------------------------

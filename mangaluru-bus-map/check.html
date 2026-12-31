@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1e1b4b" />
+    <title>Timetable check – Mangaluru Bus Map</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/check/main.ts"></script>
+  </head>
+  <body class="check">
+    <header class="top">
+      <h1>Timetable check</h1>
+      <a class="near" href="./">Map</a>
+    </header>
+    <div id="offline" role="status"></div>
+    <main>
+      <section id="record" aria-label="Record a bus"></section>
+      <section id="suggestions" aria-label="Suggested corrections"></section>
+      <section id="results" aria-label="Results"></section>
+      <section id="observations" aria-label="Your observations"></section>
+    </main>
+    <div id="feedback" role="status"></div>
+    <noscript>This page needs JavaScript.</noscript>
+  </body>
+</html>
