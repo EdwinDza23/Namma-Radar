@@ -2,7 +2,7 @@
  * BMTC 3D ride on the real base map with a simulated bus on a real route: zoom in every view,
  * smooth motion between GPS reports, live readouts, and Christmas Mode.
  *
- *   npm run build && node tests/e2e/bus-ride.mjs [zoom] [metro] [touch] [motion] [christmas]
+ *   npm run build && node tests/e2e/bus-ride.mjs [zoom] [metro] [touch] [motion] [christmas] [shortcuts]
  *
  * BUS_RIDE_SCREENSHOT_DIR   folder for screenshots
  */
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
+import { openBusStop } from './helpers/place-search.mjs'
 import {
   buildRoadPath,
   projectToRoad,
@@ -141,9 +142,7 @@ async function openPage(options = {}, path = '/', offsetMs = 0) {
 
 async function openRide(options, path) {
   const page = await openPage(options, path)
-  await page.getByLabel('Search BMTC bus routes or stops').fill(startStop.name)
-  await page.getByRole('button', { name: 'Stops', exact: true }).click()
-  await page.locator('.search-popover .stop-result').first().click()
+  await openBusStop(page, startStop.name)
   await page.locator('.nearby-bus').first().click()
   await page.getByRole('button', { name: /Ride in 3D/ }).click()
   await page.getByLabel('3D bus ride controls').waitFor()
@@ -382,16 +381,28 @@ async function christmas() {
   await page.context().close()
 }
 
-const sections = { zoom, metro, touch, motion, christmas }
+/** The controls hide after ten idle seconds; the next key must still do its own job. */
+async function shortcuts() {
+  const page = await openRide()
+  for (const [index, name] of ['Front', 'Window', 'Side'].entries()) {
+    await page.locator('.ride-hud.is-idle-hidden').waitFor({ state: 'attached' })
+    await page.keyboard.press(String(index + 2))
+    await page
+      .locator(`[role="radio"][aria-checked="true"][aria-label="${name} camera"]`)
+      .waitFor({ state: 'attached', timeout: 3_000 })
+  }
+  assert.deepEqual(page.errors, [])
+  pass('View keys work while the controls are hidden')
+  await page.context().close()
+}
+
+const sections = { zoom, metro, touch, motion, christmas, shortcuts }
 try {
-  const wanted = Object.entries(sections).filter(([name]) => runs(name))
-  // Frame times are measured alone; the others do not depend on each other
-  const [timed, rest] = [
-    wanted.filter(([n]) => n === 'motion'),
-    wanted.filter(([n]) => n !== 'motion'),
-  ]
-  const outcomes = await Promise.allSettled(rest.map(([, run]) => run()))
-  for (const [, run] of timed) outcomes.push(...(await Promise.allSettled([run()])))
+  // One ride at a time: several at once overload the GPU, and slow frames fail the zoom checks
+  const outcomes = []
+  for (const [, run] of Object.entries(sections).filter(([name]) => runs(name))) {
+    outcomes.push(...(await Promise.allSettled([run()])))
+  }
   const failed = outcomes.filter(({ status }) => status === 'rejected')
   for (const { reason } of failed) console.error('[FAIL]', reason)
   if (failed.length) process.exitCode = 1

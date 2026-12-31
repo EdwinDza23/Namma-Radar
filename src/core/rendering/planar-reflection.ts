@@ -101,6 +101,8 @@ export function createPlanarReflectionSystem(): PlanarReflectionSystem {
         .multiply(mirrorCamera.projectionMatrix)
         .multiply(mirrorCamera.matrixWorldInverse)
 
+      // MapLibre drew last in this shared context, so what Three.js believes is bound is out of date
+      renderer.resetState()
       const prevTarget = renderer.getRenderTarget()
       const prevAutoClear = renderer.autoClear
       const prevShadowAuto = renderer.shadowMap.autoUpdate

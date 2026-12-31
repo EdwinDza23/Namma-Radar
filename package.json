@@ -23,6 +23,8 @@
     "test:e2e:christmas": "node tests/e2e/christmas-phase4.mjs",
     "test:e2e:qa": "node tests/e2e/release-qa.mjs",
     "test:e2e:phase8": "node tests/e2e/phase8-multicity-readiness.mjs",
+    "test:e2e:bus-ride": "node tests/e2e/bus-ride.mjs",
+    "bench": "node tests/perf/ride-benchmark.mjs",
     "data:import": "python scripts/import_gtfs.py && python scripts/import_bus_timetable.py && npm run data:pack",
     "data:pack": "node scripts/pack_bmtc_network.ts",
     "map:shaders": "node scripts/record_map_shaders.ts",

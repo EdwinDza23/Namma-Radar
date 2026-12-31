@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1e1b4b" />
+    <title>Mangaluru Bus Map</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <h1 class="sr-only">Mangaluru Bus Map</h1>
+        <form class="search" role="search">
+          <input
+            id="search"
+            type="search"
+            aria-label="Search for a route or stop"
+            placeholder="Route or stop"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+          />
+        </form>
+        <button id="near" class="near" type="button">Near me</button>
+      </header>
+      <div id="banners" role="status"></div>
+      <main class="main">
+        <div class="map-area">
+          <div id="map" class="map"></div>
+          <div class="status" id="status"></div>
+        </div>
+        <section id="panel" class="panel" aria-label="Details" hidden></section>
+      </main>
+      <footer class="notice" id="notice">
+        Positions are estimated from a timetable. Buses may be early, late or not running.
+      </footer>
+    </div>
+    <noscript>This map needs JavaScript.</noscript>
+  </body>
+</html>

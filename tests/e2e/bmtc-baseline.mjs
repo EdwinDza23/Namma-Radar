@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
+import { openBusRoute, openBusStop } from './helpers/place-search.mjs'
 
 function encodeVarint(value) {
   const bytes = []
@@ -162,9 +163,7 @@ try {
     assert.equal(hasOverflow, false, `${profile.name}: unexpected horizontal overflow`)
 
     // Route search works
-    const searchInput = page.getByLabel('Search BMTC bus routes or stops')
-    await searchInput.fill(sampleRoute.number)
-    await page.locator('.search-popover .route-result').first().click()
+    await openBusRoute(page, sampleRoute.number)
     await page.getByText('BMTC BUS ROUTE').waitFor({ state: 'visible' })
 
     // Return to Explore and test direct journey planner
@@ -179,9 +178,7 @@ try {
     await page.locator('.journey-results button').first().waitFor({ state: 'visible' })
 
     // Open origin stop via search, open nearby synthetic vehicle, test Follow and 3D Ride
-    await searchInput.fill(originStop.name)
-    await page.getByRole('button', { name: 'Stops', exact: true }).click()
-    await page.locator('.search-popover .stop-result').first().click()
+    await openBusStop(page, originStop.name)
     await page.locator('.nearby-bus').first().click()
     await page.getByText('LIVE VEHICLE').waitFor({ state: 'visible' })
 

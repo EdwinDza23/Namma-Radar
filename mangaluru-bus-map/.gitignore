@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.log
+
+# Timetable data: we have no permission to republish it.
+# Everything downloaded or generated from it stays on this computer.
+data/raw/
+public/data/
+data-quality-report.md
+# Your corrections contain trip and route IDs from that timetable.
+data/overrides.json

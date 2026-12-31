@@ -102,6 +102,9 @@ try {
     await followCard.getByRole('button', { name: 'Ride in 3D' }).click()
     const ridePanel = page.getByRole('region', { name: '3D Metro ride controls' })
     await ridePanel.waitFor({ state: 'visible' })
+    // Rest the pointer on the controls: they hide after ten idle seconds, and slow rides take longer
+    const rideBounds = await ridePanel.boundingBox()
+    await page.mouse.move(rideBounds.x + rideBounds.width / 2, rideBounds.y + rideBounds.height / 2)
     await ridePanel.getByText('km/h est.').waitFor({ state: 'visible' })
     assert.equal(await ridePanel.getByText(/Live GPS|km\/h actual/i).count(), 0)
 

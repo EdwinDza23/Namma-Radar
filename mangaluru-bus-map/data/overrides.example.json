@@ -1,0 +1,13 @@
+{
+  "disableTrips": [
+    { "tripId": "example-trip-id", "reason": "Conductor says this trip no longer runs" },
+    { "routeId": "example-route-id", "reason": "Not a Mangaluru route" }
+  ],
+  "shiftTimes": [
+    { "tripId": "example-trip-id", "minutes": 5, "reason": "Always leaves 5 minutes later" },
+    { "routeId": "example-route-id", "fromTime": "07:00", "toTime": "08:00", "minutes": -3, "reason": "Trips starting from 07:00 up to 08:00 run early" }
+  ],
+  "routeDays": [
+    { "routeId": "example-route-id", "days": ["mon", "tue", "wed", "thu", "fri", "sat"], "reason": "No Sunday service" }
+  ]
+}

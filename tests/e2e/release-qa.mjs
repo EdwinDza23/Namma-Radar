@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
+import { busSearch } from './helpers/place-search.mjs'
 
 const ARTIFACT_DIR =
   process.env.QA_SCREENSHOT_DIR ||
@@ -208,10 +209,9 @@ try {
     }
 
     // Outside click closes BMTC search popover
-    const bmtcSearch = page.getByLabel('Search BMTC bus routes or stops')
-    await bmtcSearch.click()
+    await busSearch(page).click()
     await page.locator('.search-popover').waitFor({ state: 'visible' })
-    await page.locator('.city-tag').click()
+    await page.locator('.brand-name').click()
     await page.locator('.search-popover').waitFor({ state: 'hidden' })
 
     // Switch to Metro
@@ -249,6 +249,8 @@ try {
     await ridePanel.waitFor({ state: 'visible' })
     const rideBounds = await ridePanel.boundingBox()
     assert(rideBounds && rideBounds.y >= 0 && rideBounds.y + rideBounds.height <= vp.height, `${vp.name}: Ride panel out of viewport`)
+    // Rest the pointer on the controls: they hide after ten idle seconds, and slow rides take longer
+    await page.mouse.move(rideBounds.x + rideBounds.width / 2, rideBounds.y + rideBounds.height / 2)
     const timelineContained = await page.evaluate(() => {
       const panel = document.querySelector('.ride-panel')?.getBoundingClientRect()
       const row = document.querySelector('.ride-timeline-row')?.getBoundingClientRect()

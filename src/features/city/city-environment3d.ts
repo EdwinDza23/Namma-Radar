@@ -15,6 +15,7 @@ import {
   applyRendererColorManagement,
   createColorGradingUniforms,
   detectRenderQualityTier,
+  forcedRenderQualityTier,
   getQualityProfile,
   syncColorGradingUniforms,
   type ColorGradingUniforms,
@@ -226,6 +227,7 @@ export function createCityEnvironment(params: {
 
   /** Steps down after several slow seconds; the first ones are spent loading the city. */
   const watchSpeed = (sinceLast: number, renderer: THREE.WebGLRenderer) => {
+    if (forcedRenderQualityTier()) return
     const canSoften = map && !softened
     if (quality === 'small-city' && !canSoften) return
     const frameSec = Math.min(sinceLast, 1)

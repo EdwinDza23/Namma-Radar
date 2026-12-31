@@ -462,7 +462,7 @@ export function buildCityJourneyNetworkInput(
     for (const item of input.busManifest.limitations) limitations.push(item)
   }
   if (city.features.hasMetro && input.metroSchedules) {
-    limitations.push('Metro positions and timings are schedule-estimated, not live GPS.')
+    limitations.push('Metro positions and timings are schedule-estimated.')
   }
   if (input.busRoutes && !scheduleModes.includes('bus')) {
     limitations.push(
